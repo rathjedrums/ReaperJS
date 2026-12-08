@@ -1,7 +1,7 @@
 desc:1175 Compressor (Rackface GUI) [Stillwell DSP]
 author: Rathje
-version: 1.0.0
-changelog: Initial release
+version: 1.0.1
+changelog: GUI opens 50% bigger by default
 screenshot: https://github.com/rathjedrums/ReaperJS/raw/main/screenshots/1175-shot.png
 about:
   # 1175 Compressor (Rackface GUI)
@@ -636,7 +636,7 @@ out_pin:right output
   outn += 1;
 
 
-@gfx 960 177
+@gfx 1440 266
 
   // ---- scale to fit, keep 19" aspect ----
   s = min(gfx_w/W, gfx_h/H);

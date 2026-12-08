@@ -1,7 +1,7 @@
 desc:RS124 Compressor (Rackface GUI) [JClones DSP]
 author: Rathje
-version: 1.0.0
-changelog: Initial release
+version: 1.0.1
+changelog: GUI opens 50% bigger by default
 screenshot: https://github.com/rathjedrums/ReaperJS/raw/main/screenshots/rs124-shot.png
 about:
   # RS124 Compressor (Rackface GUI)
@@ -1163,7 +1163,7 @@ hold_max_gr = min(hold_max_gr, min(left.feedback_gr, right.feedback_gr));
 // GUI meter (added)
 guigr = min(guigr, min(left.feedback_gr, right.feedback_gr));
 
-@gfx 960 177
+@gfx 1440 266
 
   s = min(gfx_w/W, gfx_h/H);
   s = min(s, 2048/W);
