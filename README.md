@@ -1,7 +1,7 @@
 # ReaperJS
 
-Classic REAPER JSFX effects with new, hardware-style GUIs. The audio code in each
-plugin is left unchanged. Only the GUI (`@gfx`) is new.
+Classic REAPER JSFX effects with new, hardware-style GUIs. The audio code is kept
+as in the original plugin; any fixes are listed below and in each plugin's header.
 
 ## Install with ReaPack
 
@@ -21,8 +21,10 @@ The plugins then appear in the FX browser under **JS: … (Rackface GUI)**.
 | Plugin | Based on | Category |
 |---|---|---|
 | 1175 Compressor (Rackface GUI) | 1175 Compressor (Stillwell) | Dynamics |
+| RS124 Compressor (Rackface GUI) | JClones_RS124 (JClones) — fixed 5–7 dB output peak at startup | Dynamics |
 
 ## License
 
 Each plugin keeps the license of the original it is based on. See the header of
-each file. The 1175 is BSD-licensed © 2006 Thomas Scott Stillwell.
+each file. The 1175 is BSD-licensed © 2006 Thomas Scott Stillwell. The RS124 is
+based on JClones' JSFXClones (MIT License, https://github.com/JClones/JSFXClones).
