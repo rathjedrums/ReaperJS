@@ -9,7 +9,7 @@ plugin is left unchanged. Only the GUI (`@gfx`) is new.
 2. Paste this URL and click OK:
 
    ```
-   https://github.com/<github-user>/ReaperJS/raw/main/index.xml
+   https://github.com/rathjedrums/ReaperJS/raw/main/index.xml
    ```
 
 3. **Extensions → ReaPack → Browse packages**, search for "Rackface", and install.
