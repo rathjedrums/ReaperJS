@@ -18,7 +18,7 @@ jobs:
   index:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0   # reapack-index needs the full history to find versions
 
@@ -29,24 +29,16 @@ jobs:
       - name: Install reapack-index
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq cmake pkg-config
+          sudo apt-get install -y -qq cmake pkg-config pandoc   # pandoc: converts about/README to RTF
           gem install reapack-index --no-document
+
+      - name: Check packages
+        run: reapack-index --check
 
       - name: Build index.xml and commit it
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          {
-            echo '## reapack-index --check'
-            echo '```'
-            reapack-index --check 2>&1 || true
-            echo '```'
-            echo '## reapack-index --rebuild'
-            echo '```'
-            reapack-index --rebuild --commit --verbose \
-              --url-template "https://github.com/${{ github.repository }}/raw/\$commit/\$path" 2>&1
-            echo '```'
-          } 2>&1 | tee ci-reapack.log
-          git add -f ci-reapack.log
-          git commit -m "ci: reapack-index log [skip ci]" || true
+          reapack-index --rebuild --commit \
+            --url-template "https://github.com/${{ github.repository }}/raw/\$commit/\$path"
           git push
