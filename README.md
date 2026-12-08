@@ -23,6 +23,16 @@ The plugins then appear in the FX browser under **JS: … (Rackface GUI)**.
 | 1175 Compressor (Rackface GUI) | 1175 Compressor (Stillwell) | Dynamics |
 | RS124 Compressor (Rackface GUI) | JClones_RS124 (JClones) — fixed 5–7 dB output peak at startup | Dynamics |
 
+## Screenshots
+
+### 1175 Compressor (Rackface GUI)
+
+![1175 Compressor (Rackface GUI)](screenshots/1175-shot.png)
+
+### RS124 Compressor (Rackface GUI)
+
+![RS124 Compressor (Rackface GUI)](screenshots/rs124-shot.png)
+
 ## License
 
 Each plugin keeps the license of the original it is based on. See the header of

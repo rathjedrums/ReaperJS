@@ -2,6 +2,7 @@ desc:RS124 Compressor (Rackface GUI) [JClones DSP]
 author: Rathje
 version: 1.0.0
 changelog: Initial release
+screenshot: https://github.com/rathjedrums/ReaperJS/raw/main/screenshots/rs124-shot.png
 about:
   # RS124 Compressor (Rackface GUI)
 
