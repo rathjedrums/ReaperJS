@@ -46,5 +46,7 @@ jobs:
             reapack-index --rebuild --commit --verbose \
               --url-template "https://github.com/${{ github.repository }}/raw/\$commit/\$path" 2>&1
             echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          } 2>&1 | tee ci-reapack.log
+          git add -f ci-reapack.log
+          git commit -m "ci: reapack-index log [skip ci]" || true
           git push
