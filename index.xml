@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="ReaperJS" commit="2b91761e60f34b826efa3b2b8f2d5970d8841637">
+<index version="1" name="ReaperJS" commit="70e9b39e5fc8098a2400d63c7ea50be9a86c0620">
   <category name="Dynamics">
     <reapack name="1175 Compressor Rackface.jsfx" type="effect" desc="1175 Compressor (Rackface GUI) [Stillwell DSP]">
       <metadata>
@@ -20,6 +20,28 @@
         <source>https://github.com/rathjedrums/ReaperJS/raw/2b91761e60f34b826efa3b2b8f2d5970d8841637/Dynamics/1175%20Compressor%20Rackface.jsfx</source>
       </version>
     </reapack>
+    <reapack name="RS124 Compressor Rackface.jsfx" type="effect" desc="RS124 Compressor (Rackface GUI) [JClones DSP]">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 RS124 Compressor (Rackface GUI)\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 JClones_RS124 vari-mu compressor with a 19" 2U rack-style GUI: grey painted panel, chicken-head knobs, red pilot lamp and a "dB COMPRESSION" meter.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Audio code is JClones_RS124 v1.1.0 (https://github.com/JClones/JSFXClones) with one fix: no 5-7 dB output peak when the plugin starts. The compression itself is unchanged.\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab INPUT CONTROL = Input, OUTPUT ATTENUATOR = Output\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab ATTACK selector = Model (60070B / 60050A / 61010B)\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab RECOVERY = Release (clockwise = faster)\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab OFF/ON switch = SuperFuse, white push-button = Box Tone\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Drag knobs vertically (Shift/Ctrl = fine), mouse wheel, double-click = default\sa180\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0.0" author="Rathje" time="2026-12-08T23:11:28Z">
+        <changelog><![CDATA[Initial release]]></changelog>
+        <source>https://github.com/rathjedrums/ReaperJS/raw/70e9b39e5fc8098a2400d63c7ea50be9a86c0620/Dynamics/RS124%20Compressor%20Rackface.jsfx</source>
+      </version>
+    </reapack>
   </category>
   <metadata>
     <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
@@ -27,7 +49,7 @@
 \widowctrl\hyphauto
 
 {\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 ReaperJS\par}
-{\pard \ql \f0 \sa180 \li0 \fi0 Classic REAPER JSFX effects with new, hardware-style GUIs. The audio code in each plugin is left unchanged. Only the GUI ({\f1 @gfx}) is new.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Classic REAPER JSFX effects with new, hardware-style GUIs. The audio code is kept as in the original plugin; any fixes are listed below and in each plugin's header.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel1 \b \fs32 Install with ReaPack\par}
 {\pard \ql \f0 \sa180 \li360 \fi-360 1.\tx360\tab In REAPER: {\b Extensions \u8594 ? ReaPack \u8594 ? Import repositories\u8230 ?}\par}
 {\pard \ql \f0 \sa180 \li360 \fi-360 2.\tx360\tab Paste this URL and click OK:\par}
@@ -35,9 +57,9 @@
 {\pard \ql \f0 \sa180 \li360 \fi-360 3.\tx360\tab {\b Extensions \u8594 ? ReaPack \u8594 ? Browse packages}, search for "Rackface", and install.\sa180\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 The plugins then appear in the FX browser under {\b JS: \u8230 ? (Rackface GUI)}.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel1 \b \fs32 Plugins\par}
-{\pard \ql \f0 \sa180 \li0 \fi0 | Plugin | Based on | Category | |---|---|---| | 1175 Compressor (Rackface GUI) | 1175 Compressor (Stillwell) | Dynamics |\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 | Plugin | Based on | Category | |---|---|---| | 1175 Compressor (Rackface GUI) | 1175 Compressor (Stillwell) | Dynamics | | RS124 Compressor (Rackface GUI) | JClones_RS124 (JClones) \u8212- fixed 5\u8211-7 dB output peak at startup | Dynamics |\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel1 \b \fs32 License\par}
-{\pard \ql \f0 \sa180 \li0 \fi0 Each plugin keeps the license of the original it is based on. See the header of each file. The 1175 is BSD-licensed \u169 ? 2006 Thomas Scott Stillwell.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Each plugin keeps the license of the original it is based on. See the header of each file. The 1175 is BSD-licensed \u169 ? 2006 Thomas Scott Stillwell. The RS124 is based on JClones' JSFXClones (MIT License, https://github.com/JClones/JSFXClones).\par}
 }
 ]]></description>
   </metadata>
