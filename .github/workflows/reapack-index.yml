@@ -1,0 +1,41 @@
+name: Update ReaPack index
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - index.xml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reapack-index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # reapack-index needs the full history to find versions
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+
+      - name: Install reapack-index
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake pkg-config
+          gem install reapack-index --no-document
+
+      - name: Build index.xml and commit it
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          reapack-index --commit \
+            --url-template "https://github.com/${{ github.repository }}/raw/\$commit/\$path"
+          git push
