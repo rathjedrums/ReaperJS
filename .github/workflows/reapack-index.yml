@@ -36,6 +36,15 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          reapack-index --rebuild --commit \
-            --url-template "https://github.com/${{ github.repository }}/raw/\$commit/\$path"
+          {
+            echo '## reapack-index --check'
+            echo '```'
+            reapack-index --check 2>&1 || true
+            echo '```'
+            echo '## reapack-index --rebuild'
+            echo '```'
+            reapack-index --rebuild --commit --verbose \
+              --url-template "https://github.com/${{ github.repository }}/raw/\$commit/\$path" 2>&1
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           git push
