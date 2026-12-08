@@ -36,6 +36,6 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          reapack-index --commit \
+          reapack-index --rebuild --commit \
             --url-template "https://github.com/${{ github.repository }}/raw/\$commit/\$path"
           git push
