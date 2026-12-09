@@ -2,9 +2,7 @@ name: Update ReaPack index
 
 on:
   push:
-    branches: [main]
-    paths-ignore:
-      - index.xml
+    branches: [main]   # the workflow's own index commits use GITHUB_TOKEN, so they don't re-trigger it
   workflow_dispatch:
 
 permissions:
