@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="ReaperJS" commit="30d585f9907402fc177cf9c9a44bad6c009a2dda">
+<index version="1" name="ReaperJS" commit="166c41d50ec0a93228dc8b2fc0be8fe1da3e5d10">
   <category name="Dynamics">
     <reapack name="1175 Compressor Rackface.jsfx" type="effect" desc="1175 Compressor (Rackface GUI) [Stillwell DSP]">
       <metadata>
@@ -18,11 +18,11 @@
       </metadata>
       <version name="1.0.0" author="Rathje" time="2026-12-08T20:44:00Z">
         <changelog><![CDATA[Initial release]]></changelog>
-        <source>https://github.com/rathjedrums/ReaperJS/raw/62743d8db83e9fc74092587d5aff1584fe67004d/Dynamics/1175%20Compressor%20Rackface.jsfx</source>
+        <source>https://github.com/rathjedrums/ReaperJS/raw/ff00e55a5047d651b4599a657ecca28bb1192e0e/Dynamics/1175%20Compressor%20Rackface.jsfx</source>
       </version>
       <version name="1.0.1" author="Rathje" time="2026-12-08T23:23:34Z">
         <changelog><![CDATA[GUI opens 50% bigger by default]]></changelog>
-        <source>https://github.com/rathjedrums/ReaperJS/raw/bb8e776aa78c15f44e0e43df3b6bbb78ec21f030/Dynamics/1175%20Compressor%20Rackface.jsfx</source>
+        <source>https://github.com/rathjedrums/ReaperJS/raw/b019d83de9384814c40484d1a1ec5163b03674a5/Dynamics/1175%20Compressor%20Rackface.jsfx</source>
       </version>
     </reapack>
     <reapack name="Classic Master Limiter Rackface.jsfx" type="effect" desc="Classic Master Limiter (Rackface GUI) [JClones DSP]">
@@ -43,11 +43,11 @@
       </metadata>
       <version name="1.0.0" author="Rathje" time="2026-12-09T19:36:35Z">
         <changelog><![CDATA[Initial release]]></changelog>
-        <source>https://github.com/rathjedrums/ReaperJS/raw/25304a5a28c12437b47728eed5ac0a0bca316884/Dynamics/Classic%20Master%20Limiter%20Rackface.jsfx</source>
+        <source>https://github.com/rathjedrums/ReaperJS/raw/f173e82089ec3177677433d82bd2506b332538d7/Dynamics/Classic%20Master%20Limiter%20Rackface.jsfx</source>
       </version>
       <version name="1.0.1" author="Rathje" time="2026-12-09T19:40:05Z">
         <changelog><![CDATA[Displays no longer cover the knob scale numbers]]></changelog>
-        <source>https://github.com/rathjedrums/ReaperJS/raw/30d585f9907402fc177cf9c9a44bad6c009a2dda/Dynamics/Classic%20Master%20Limiter%20Rackface.jsfx</source>
+        <source>https://github.com/rathjedrums/ReaperJS/raw/166c41d50ec0a93228dc8b2fc0be8fe1da3e5d10/Dynamics/Classic%20Master%20Limiter%20Rackface.jsfx</source>
       </version>
     </reapack>
     <reapack name="RS124 Compressor Rackface.jsfx" type="effect" desc="RS124 Compressor (Rackface GUI) [JClones DSP]">
@@ -70,11 +70,11 @@
       </metadata>
       <version name="1.0.0" author="Rathje" time="2026-12-08T23:11:28Z">
         <changelog><![CDATA[Initial release]]></changelog>
-        <source>https://github.com/rathjedrums/ReaperJS/raw/5778f6450a7b5f548ed559ce37742381fcd27b22/Dynamics/RS124%20Compressor%20Rackface.jsfx</source>
+        <source>https://github.com/rathjedrums/ReaperJS/raw/0bdb8173e48e91856d4fcd5390e7b4e339173aa3/Dynamics/RS124%20Compressor%20Rackface.jsfx</source>
       </version>
       <version name="1.0.1" author="Rathje" time="2026-12-08T23:23:34Z">
         <changelog><![CDATA[GUI opens 50% bigger by default]]></changelog>
-        <source>https://github.com/rathjedrums/ReaperJS/raw/bb8e776aa78c15f44e0e43df3b6bbb78ec21f030/Dynamics/RS124%20Compressor%20Rackface.jsfx</source>
+        <source>https://github.com/rathjedrums/ReaperJS/raw/b019d83de9384814c40484d1a1ec5163b03674a5/Dynamics/RS124%20Compressor%20Rackface.jsfx</source>
       </version>
     </reapack>
   </category>
