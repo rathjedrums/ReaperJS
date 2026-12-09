@@ -38,7 +38,7 @@ jobs:
       - name: Build index.xml and commit it
         run: |
           git config user.name  "rathjedrums"
-          git config user.email "251461502+rathjedrums@users.noreply.github.com"
+          git config user.email "rathjedrums@gmail.com"
           reapack-index --rebuild --commit \
             --url-template "https://github.com/${{ github.repository }}/raw/\$commit/\$path"
           git push
