@@ -1,0 +1,689 @@
+desc:Classic Master Limiter (Rackface GUI) [JClones DSP]
+author: Rathje
+version: 1.0.0
+changelog: Initial release
+screenshot: https://github.com/rathjedrums/ReaperJS/raw/main/screenshots/classic-master-limiter-shot.png
+about:
+  # Classic Master Limiter (Rackface GUI)
+
+  JClones_Classic_Master_Limiter with a 19" 1U rack-style GUI:
+  brushed aluminium faceplate, machined knobs, red 7-segment threshold
+  display and left/right gain-reduction LED meters.
+
+  Audio code is JClones_Classic_Master_Limiter v1.1.0
+  (https://github.com/JClones/JSFXClones) plus one addition: an adjustable
+  output Ceiling (-16 to 0 dB). The original ceiling was fixed at -0.2 dB,
+  which is the default, so the default sound is identical.
+
+  - THRESHOLD: drag the knob or the display vertically, mouse wheel = 0.5 dB
+  - CEILING: same, with its own knob and display; Shift/Ctrl = fine
+  - Double-click resets (Threshold -5 dB, Ceiling -0.2 dB)
+
+// Original header:
+// desc: JClones_Classic_Master_Limiter / version 1.1.0 / author JClones
+// link: https://github.com/JClones/JSFXClones
+
+slider1:-5<-20,0,0.1>-Threshold, dB
+slider2:-0.2<-16,0,0.1>-Ceiling, dB
+
+@init
+
+ext_gr_meter = 0.0;
+
+// for allocator
+function allocate(size) local(result)
+(
+  result = __memory_Index__;
+  __memory_Index__ += size;
+  result;
+);
+
+function DB_TO_K(x)
+(
+  10 ^ (x / 20)
+);
+
+function K_TO_DB(x)
+(
+  20 * log10(x)
+);
+
+/*
+ * Filter1
+ */
+ 
+function Filter1_LPFilter_Init(freq_k) local(w0, KK, a0, a1, b0, b1)
+(
+  w0 = freq_k * 2.0 * $pi;
+
+  // prepare for BLT
+  KK = 1.0 / tan(w0 / 2.0);
+
+  // perform BLT
+  a0 = 1.0;
+  a1 = 1.0;
+  b0 = 1.0 + KK;
+  b1 = 1.0 - KK;
+
+  // make b0 == 1, also change the sign for b1 and b2 in our calculations
+  this.a0 = a0 / b0;
+  this.a1 = a1 / b0;
+  this.b1 = -b1 / b0;
+);
+
+function Filter1_reset()
+(
+  this.x1 = 0.0;
+  this.y1 = 0.0;
+);
+
+function Filter1_processSample(x) local(y)
+(
+  y = this.a0 * x + this.a1 * this.x1 + this.b1 * this.y1;
+  
+  this.x1 = x;
+  this.y1 = y;
+  
+  y;
+);
+
+/*
+ * DelayLine
+ */
+ 
+function DelayLine_init(delay_line_size)
+(
+  this.size = delay_line_size;
+  this.line = allocate(delay_line_size);
+  this.head = 0;
+); 
+
+function DelayLine_pushSample(x) local(y)
+(
+  y = this.line[this.head]; 
+  this.line[this.head] = x;
+  this.head = (this.head + 1) % this.size;
+  
+  y
+);
+
+function DelayLine_reset(val)
+(
+  this.head = 0;
+  
+  memset(this.line, val, this.size);
+);
+
+function DelayLine_getLatency(val)
+(
+  this.size;
+);
+
+/*
+ * ClassicLimiter
+ */
+ 
+function ClassicLimiter_Init()
+(
+  this.kA = pow(0.368, 1.0 / (srate * 0.0005));
+  this.kX = 1.0 - pow(0.368, 1.0 / (srate * 0.5));
+  this.kC = pow(0.368, 1.0 / (srate * 0.001));
+  this.kE = 1.0 - pow(0.368, 1.0 / (srate * 0.0005));
+
+  this.attack.Filter1_LPFilter_Init(100.0 / srate);
+
+  this.delay.DelayLine_init(floor(sample_rate * 0.003 + 0.5));
+);
+
+function ClassicLimiter_reset()
+(
+  this.iGR_A = 0.0;
+  this.iGR_B = 0.0;
+  this.iGR_X = 0.0;
+  this.iGR_C = 0.0;
+  this.iGR_D = 0.0;
+  this.iGR_E = 0.0;
+
+  this.attack.Filter1_reset();
+  this.delay.DelayLine_reset();
+
+  this.kB = this.kA;
+  this.kD = this.kC;
+);
+
+function ClassicLimiter_setThreshold(threshold_k)
+(
+  this.threshold_k = threshold_k;
+  this.master_gain = 0.977 / threshold_k;
+);
+
+function ClassicLimiter_getLatency()
+(
+  this.delay.DelayLine_getLatency();
+);
+
+ONE_E_20 = pow(10, -20);
+
+function ClassicLimiter_processSample(x) local(L, iGR_1, y1, y2, iGR_2, y3, iGR_3, y4, iGR_4)
+(
+  // pass#1
+  L = abs(x) + ONE_E_20;
+
+  iGR_1 = 1.0 - this.threshold_k / L;
+
+  iGR_1 = max(iGR_1, ONE_E_20);
+
+  this.iGR_A *= this.kA;     // release to 0
+  this.iGR_A = max(this.iGR_A, iGR_1);     // reference value
+
+  this.iGR_B *= this.kB;     // release to 0
+  this.iGR_B = max(this.iGR_B, iGR_1);     // dynamic value
+
+  (this.iGR_A >= this.iGR_B) ? (
+    this.kB = 1.0;      // hold
+  ) : (
+    this.kB += (this.kA - this.kB) * (this.iGR_B - this.iGR_A) / srate;   // dynamic release
+  );
+
+  this.iGR_X += (this.iGR_B - this.iGR_X) * this.kX;   // secondary release
+  this.iGR_X = min(this.iGR_X, this.iGR_B);
+
+  // apply attack to GR, apply GR
+  gr1 = (1.0 - this.attack.Filter1_processSample(this.iGR_X));
+  y1 = x * gr1;
+
+  // pass#2
+  L = abs(y1);
+
+  (L >= this.threshold_k) ? (
+    iGR_2 = (1.0 - this.threshold_k / L);
+
+    // apply GR^3 (T*3 with soft knee)
+    gr2 = (1.0 - iGR_2 * iGR_2 * iGR_2);
+    y2 = y1 * gr2;
+  ) : (
+    gr2 = 1.0;
+    y2 = y1;
+  );
+
+  // pass#3
+  y3 = this.delay.DelayLine_pushSample(y2);     // delayed by lookahead
+
+  L = abs(y2) + ONE_E_20;     // not delayed (lookahead)
+
+  iGR_3 = 1.0 - this.threshold_k / L;
+
+  iGR_3 = max(iGR_3, ONE_E_20);
+
+  this.iGR_C *= this.kC;     // release to 0
+  this.iGR_C = max(this.iGR_C, iGR_3);     // reference value
+
+  this.iGR_D *= this.kD;     // release to 0
+  this.iGR_D = max(this.iGR_D, iGR_3);     // dynamic value
+
+  (this.iGR_C >= this.iGR_D) ? (
+    this.kD += (1.0 - this.kD) * 8000.0 / srate;        // go to hold value
+  ) : (
+    this.kD += (this.kC - this.kD) * (this.iGR_D - this.iGR_C) / srate;   // dynamic release
+  );
+
+  this.iGR_E += (this.iGR_D - this.iGR_E) * this.kE;   // secondary release
+  this.iGR_E = min(this.iGR_E, this.iGR_D);
+
+  gr3 = (1.0 - this.iGR_E);
+  y4 = y3 * gr3;
+
+  // pass#4
+  L = abs(y4) + ONE_E_20;
+
+  iGR_4 = 1.0 - this.threshold_k / L;
+
+  iGR_4 = max(iGR_4, ONE_E_20);
+
+  // apply gain reduction and master gain
+  gr4 = 1.0 - iGR_4;
+  this.gr = gr1 * gr2 * gr3 * gr4;
+  y4 * gr4 * this.master_gain;
+);
+
+// continue @init:
+
+(sample_rate != srate) ? (
+
+  sample_rate = srate;
+  
+  __memory_Index__ = 0;
+
+  left.ClassicLimiter_Init();  
+  right.ClassicLimiter_Init();  
+);
+
+left.ClassicLimiter_reset();
+right.ClassicLimiter_reset();
+
+// report latency
+pdc_delay = left.ClassicLimiter_getLatency();
+pdc_bot_ch = 0;
+pdc_top_ch = 2; // delays the first two channels (spl0/spl1).
+
+hold_max_gr = 1.0;
+
+
+// =====================================================================
+//  Rackface GUI (added) - nothing below changes the audio
+// =====================================================================
+gfx_ext_retina = 1;
+W = 960; H = 89;                 // 19" x 1U
+
+function cml_update()
+(
+  threshold_k = DB_TO_K(slider1);
+  left.ClassicLimiter_setThreshold(threshold_k);
+  right.ClassicLimiter_setThreshold(threshold_k);
+  ceiling_scale = DB_TO_K(slider2) / 0.977;
+);
+
+fs = 1.5;                        // text size multiplier
+ckx = 290; cky = 47; ckr = 25;   // ceiling knob
+knx = 476; kny = 47; knr = 25;   // threshold knob
+cdspx = 328;                     // ceiling display x
+dspx = 514; dspy = 32; dspw = 78; dsph = 30;
+ledx0 = 646; ledstep = 11.0; ledw = 8; ledh = 7; rowL = 37; rowR = 63;
+pwrx = 890; pwry = 47;
+
+guigrL = 1; guigrR = 1; mL = 0; mR = 0;
+dragging = 0; last_lmb = 0; last_t = 0; last_w = 0; last_h = 0;
+
+function px(v) ( bx + v*s );
+function py(v) ( by + v*s );
+
+function rnd()
+(
+  seed = seed * 16807;
+  seed -= floor(seed / 2147483647) * 2147483647;
+  seed / 2147483647;
+);
+
+function thick_line(x1,y1,x2,y2,w) local(dx,dy,l,nx,ny)
+(
+  dx = x2-x1; dy = y2-y1; l = sqrt(dx*dx+dy*dy);
+  l > 0 ? (
+    w < 1.6 ? (
+      gfx_line(x1,y1,x2,y2,1);
+    ) : (
+      nx = -dy/l*w*0.5; ny = dx/l*w*0.5;
+      gfx_triangle(x1+nx,y1+ny, x2+nx,y2+ny, x2-nx,y2-ny, x1-nx,y1-ny);
+      gfx_line(x1,y1,x2,y2,1);
+    );
+  );
+);
+
+function txt(x,y,str,size,align) local(w,h)
+(
+  gfx_setfont(1, "Arial", max(5, size*fs*s), 'b');
+  gfx_measurestr(str, w, h);
+  gfx_x = px(x) - (align==1 ? 0 : (align==2 ? w : w*0.5));
+  gfx_y = py(y) - h*0.5;
+  gfx_drawstr(str);
+);
+
+function txtb(x,y,str,size,align) local(w,h,x0)
+(
+  gfx_setfont(1, "Arial", max(5, size*fs*s), 'b');
+  gfx_measurestr(str, w, h);
+  x0 = px(x) - (align==1 ? 0 : (align==2 ? w : w*0.5)) - 0.35*s;
+  gfx_y = py(y) - h*0.5; gfx_x = x0;         gfx_drawstr(str);
+  gfx_y = py(y) - h*0.5; gfx_x = x0 + 0.7*s; gfx_drawstr(str);
+);
+
+function screw(x,y,r,rot) local(i,l,cx,cy,R,c,sn)
+(
+  cx = px(x); cy = py(y); R = r*s;
+  gfx_set(0,0,0,0.45); gfx_circle(cx+0.8*s, cy+1.3*s, R*1.03, 1, 1);
+  i = 0;
+  loop(10, l = 0.42 + 0.45*i/9; gfx_set(l,l,l*1.03,1);
+    gfx_circle(cx - R*0.22*i/9, cy - R*0.26*i/9, R*(1 - i/13), 1, 1); i += 1; );
+  gfx_set(0.2,0.2,0.2,0.6); gfx_circle(cx, cy, R, 0, 1);
+  c = cos(rot); sn = sin(rot);
+  gfx_set(0.15,0.15,0.16,1);
+  thick_line(cx - c*R*0.7, cy - sn*R*0.7, cx + c*R*0.7, cy + sn*R*0.7, max(1.1, R*0.22));
+  thick_line(cx + sn*R*0.7, cy - c*R*0.7, cx - sn*R*0.7, cy + c*R*0.7, max(1.1, R*0.22));
+);
+
+function slot(x,y,w,h) local(r)
+(
+  r = h*0.5;
+  gfx_set(0.55,0.56,0.58,1);
+  gfx_rect(px(x-w*0.5+r), py(y-r-0.8), (w-h)*s, (h+1.6)*s);
+  gfx_circle(px(x-w*0.5+r), py(y), (r+0.8)*s, 1, 1);
+  gfx_circle(px(x+w*0.5-r), py(y), (r+0.8)*s, 1, 1);
+  gfx_set(0.02,0.02,0.025,1);
+  gfx_rect(px(x-w*0.5+r), py(y-r), (w-h)*s, h*s);
+  gfx_circle(px(x-w*0.5+r), py(y), r*s, 1, 1);
+  gfx_circle(px(x+w*0.5-r), py(y), r*s, 1, 1);
+);
+
+function k_ang(n) ( (-135 + 270*n) * $pi/180 );
+
+// 7-segment digit; mask bits: a b c d e f g = 1 2 4 8 16 32 64
+function seg_h(x1,x2,yc,t) ( gfx_triangle(x1,yc, x1+t*0.5,yc-t*0.5, x2-t*0.5,yc-t*0.5, x2,yc, x2-t*0.5,yc+t*0.5, x1+t*0.5,yc+t*0.5); );
+function seg_v(xc,y1,y2,t) ( gfx_triangle(xc,y1, xc+t*0.5,y1+t*0.5, xc+t*0.5,y2-t*0.5, xc,y2, xc-t*0.5,y2-t*0.5, xc-t*0.5,y1+t*0.5); );
+function seg_one(i,on,x,y,w,h,t,g) local(hh)
+(
+  on ? gfx_set(1, 0.16, 0.08, 1) : gfx_set(0.22, 0.03, 0.02, 1);
+  hh = h*0.5;
+  i == 0 ? seg_h(x+g, x+w-g, y, t);
+  i == 1 ? seg_v(x+w, y+g, y+hh-g, t);
+  i == 2 ? seg_v(x+w, y+hh+g, y+h-g, t);
+  i == 3 ? seg_h(x+g, x+w-g, y+h, t);
+  i == 4 ? seg_v(x, y+hh+g, y+h-g, t);
+  i == 5 ? seg_v(x, y+g, y+hh-g, t);
+  i == 6 ? seg_h(x+g, x+w-g, y+hh, t);
+);
+function seg7(x,y,mask) local(i,b,X,Y,w,h,t,g)
+(
+  X = px(x); Y = py(y); w = 9*s; h = 18*s; t = 2.4*s; g = 0.9*s;
+  i = 0; b = 1;
+  loop(7,
+    seg_one(i, (mask & b) != 0, X, Y, w, h, t, g);
+    i += 1; b *= 2;
+  );
+);
+function digit_mask(d)
+(
+  d == 0 ? 63 : (d == 1 ? 6 : (d == 2 ? 91 : (d == 3 ? 79 : (d == 4 ? 102 :
+  (d == 5 ? 109 : (d == 6 ? 125 : (d == 7 ? 7 : (d == 8 ? 127 : 111))))))));
+);
+
+// 7-segment value display at x: [sign][tens][ones].[tenths]
+function show_value(x,val) local(v,d_t,d_o,d_f)
+(
+  v = floor(abs(val)*10 + 0.5);
+  d_t = floor(v/100); d_o = floor(v/10) - d_t*10; d_f = v - floor(v/10)*10;
+  seg7(x + 6,  dspy + 6, v > 0 ? 64 : 0);
+  seg7(x + 22, dspy + 6, d_t > 0 ? digit_mask(d_t) : 0);
+  seg7(x + 38, dspy + 6, digit_mask(d_o));
+  gfx_set(1, 0.16, 0.08, 1); gfx_circle(px(x + 52), py(dspy + 24), 1.4*s, 1, 1);
+  seg7(x + 57, dspy + 6, digit_mask(d_f));
+  gfx_gradrect(px(x), py(dspy), dspw*s, dsph*0.45*s, 1,1,1,0.07, 0,0,0,0, 0,0,0,-0.07/(dsph*0.45*s));
+);
+
+function led_x(j) ( ledx0 + (19 - j)*ledstep );   // j = 0 is the 0.5 dB LED at the right
+
+function render_static() local(i,j,x,y,a,l,len,n,Wp,Hp,r1,r2)
+(
+  bx = 0; by = 0;
+  Wp = ceil(W*s); Hp = ceil(H*s);
+  gfx_setimgdim(10, 0, 0);
+  gfx_setimgdim(10, Wp, Hp);
+  gfx_dest = 10;
+  gfx_mode = 0;
+  seed = 2007;
+
+  // --- brushed natural aluminium ---
+  i = 0;
+  loop(Hp, l = 0.73 + rnd()*0.05; gfx_set(l, l*1.005, l*1.02, 1); gfx_line(0, i, Wp, i, 0); i += 1; );
+  loop(Hp*4,
+    y = floor(rnd()*Hp); x = rnd()*Wp; len = (20 + rnd()*220)*s; l = 0.62 + rnd()*0.3;
+    gfx_set(l, l, l*1.02, 0.18); gfx_line(x, y, x+len, y, 0);
+  );
+  gfx_gradrect(0, 0, Wp, Hp*0.5, 1,1,1,0.10, 0,0,0,0, 0,0,0,-0.10/(Hp*0.5));
+  gfx_gradrect(0, Hp*0.5, Wp, Hp*0.5, 0,0,0,0, 0,0,0,0, 0,0,0,0.12/(Hp*0.5));
+  gfx_set(1,1,1,0.6); gfx_line(0, 0, Wp, 0, 0);
+  gfx_set(0,0,0,0.5); gfx_line(0, Hp-1, Wp, Hp-1, 0);
+
+  // ear grooves (folded rack-ear look)
+  gfx_set(0,0,0,0.22); gfx_line(px(44), 0, px(44), Hp, 0); gfx_line(px(W-44), 0, px(W-44), Hp, 0);
+  gfx_set(1,1,1,0.35); gfx_line(px(45), 0, px(45), Hp, 0); gfx_line(px(W-43), 0, px(W-43), Hp, 0);
+  slot(22, H*0.5, 26, 10); slot(W-22, H*0.5, 26, 10);
+  screw(23, H*0.5, 7, 0.4); screw(W-21, H*0.5, 7, 1.1);
+
+  // --- print ---
+  gfx_set(0.08,0.08,0.09,0.95);
+  txtb(56, 27, "MASTER LIMITER", 15, 1);
+  txt(56, 49, "CLASSIC BRICKWALL", 7, 1);
+  gfx_rect(px(56), py(61), 78*s, 15*s, 1);
+  gfx_set(0.76,0.765,0.78,1); txt(95, 68.5, "REAPERJS", 6.5, 0);
+
+  // ceiling scale: -16 .. 0 dB, tick every dB, number every 4 dB
+  gfx_set(0.08,0.08,0.09,0.95);
+  i = 0;
+  loop(17,
+    a = k_ang(i/16); n = (i - floor(i/4)*4) == 0;
+    r1 = ckr + 4; r2 = ckr + (n ? 9 : 6);
+    thick_line(px(ckx+sin(a)*r1), py(cky-cos(a)*r1), px(ckx+sin(a)*r2), py(cky-cos(a)*r2), (n ? 1.4 : 1.0)*s);
+    i += 1;
+  );
+  i = 0;
+  loop(5, a = k_ang(i/4); sprintf(#t, "%d", -16 + i*4);
+    txt(ckx + sin(a)*(ckr+19), cky - cos(a)*(ckr+15), #t, 7, 0); i += 1; );
+
+  // threshold scale: -20 .. 0 dB
+  i = 0;
+  loop(21,
+    a = k_ang(i/20); r1 = knr + 4; r2 = knr + ((i - floor(i/5)*5) == 0 ? 9 : 6);
+    thick_line(px(knx+sin(a)*r1), py(kny-cos(a)*r1), px(knx+sin(a)*r2), py(kny-cos(a)*r2), (r2 > knr+7 ? 1.4 : 1.0)*s);
+    i += 1;
+  );
+  i = 0;
+  loop(5, a = k_ang(i/4); sprintf(#t, "%d", -20 + i*5);
+    txt(knx + sin(a)*(knr+19), kny - cos(a)*(knr+15), #t, 7, 0); i += 1; );
+
+  // displays
+  txtb(cdspx + dspw*0.5, 17, "CEILING", 8, 0);
+  txtb(dspx + dspw*0.5, 17, "THRESHOLD", 8, 0);
+  j = 0;
+  loop(2,
+    x = j == 0 ? cdspx : dspx;
+    gfx_set(0.08,0.08,0.09,0.95); txt(x + dspw + 9, dspy + dsph*0.5, "dB", 8, 0);
+    gfx_set(0.55,0.56,0.58,1); gfx_rect(px(x-1), py(dspy-1), (dspw+2)*s, (dsph+2)*s);
+    gfx_set(0.03,0.01,0.01,1); gfx_rect(px(x), py(dspy), dspw*s, dsph*s);
+    gfx_gradrect(px(x), py(dspy), dspw*s, 6*s, 0,0,0,0.6, 0,0,0,0, 0,0,0,-0.6/(6*s));
+    j += 1;
+  );
+
+  // meter
+  gfx_set(0.08,0.08,0.09,0.95);
+  x = ledx0 + 19*ledstep*0.5 + ledw*0.5;
+  txtb(x, 14, "GAIN REDUCTION (dB)", 8, 0);
+  gfx_line(px(ledx0 - 4), py(14), px(x - 76), py(14), 1);
+  gfx_line(px(x + 76), py(14), px(ledx0 + 19*ledstep + ledw + 4), py(14), 1);
+  txtb(ledx0 - 13, rowL, "L", 8, 0);
+  txtb(ledx0 - 13, rowR, "R", 8, 0);
+  i = 0;
+  loop(7,
+    n = i == 0 ? 10 : (i == 1 ? 8 : (i == 2 ? 6 : (i == 3 ? 4 : (i == 4 ? 3 : (i == 5 ? 2 : 1)))));
+    sprintf(#t, "%d", n);
+    txt(led_x(n*2 - 1) + ledw*0.5, (rowL + rowR)*0.5, #t, 6.5, 0);
+    i += 1;
+  );
+  j = 0;
+  loop(20,
+    x = led_x(j);
+    gfx_set(0.02,0.02,0.02,1);
+    gfx_rect(px(x-0.8), py(rowL-ledh*0.5-0.8), (ledw+1.6)*s, (ledh+1.6)*s);
+    gfx_rect(px(x-0.8), py(rowR-ledh*0.5-0.8), (ledw+1.6)*s, (ledh+1.6)*s);
+    j += 1;
+  );
+
+  // power LED bezel
+  i = 0; loop(8, l = 0.4 + 0.5*i/7; gfx_set(l,l,l*1.02,1);
+    gfx_circle(px(pwrx) - 1.2*s*i/7, py(pwry) - 1.2*s*i/7, (6.5 - i*0.2)*s, 1, 1); i += 1; );
+  gfx_set(0,0,0,1); gfx_circle(px(pwrx), py(pwry), 4.4*s, 1, 1);
+
+  gfx_dest = -1;
+);
+
+// machined aluminium knob
+function knob(x,y,r,n) local(cx,cy,R,a,i,l,ang,sn,c,lit)
+(
+  cx = px(x); cy = py(y); R = r*s;
+  a = k_ang(n);
+  i = 0; loop(5, gfx_set(0,0,0,0.10); gfx_circle(cx + 2*s, cy + 3.5*s, R + (5-i)*0.8*s, 1, 1); i += 1; );
+  // knurled skirt
+  gfx_set(0.18,0.18,0.19,1); gfx_circle(cx, cy, R, 1, 1);
+  i = 0;
+  loop(60,
+    ang = a + i/60*2*$pi; sn = sin(ang); c = cos(ang);
+    lit = max(0, -0.707*sn + 0.707*c);
+    l = 0.30 + 0.45*lit;
+    gfx_set(l, l, l*1.03, 1);
+    gfx_line(cx + sn*R*0.86, cy - c*R*0.86, cx + sn*R*0.99, cy - c*R*0.99, 1);
+    i += 1;
+  );
+  // machined face with concentric rings
+  i = 0;
+  loop(22,
+    l = 0.62 + 0.22*(i/21) + ((i - floor(i/2)*2) ? 0.04 : -0.02);
+    gfx_set(l, l, l*1.02, 1);
+    gfx_circle(cx - R*0.08*i/21, cy - R*0.10*i/21, R*0.84*(1 - i/24), 1, 1);
+    i += 1;
+  );
+  gfx_set(0,0,0,0.45); gfx_circle(cx, cy, R*0.84, 0, 1);
+  gfx_set(1,1,1,0.18); gfx_circle(cx - R*0.3, cy - R*0.35, R*0.25, 1, 1);
+  // engraved black index line
+  gfx_set(0.05,0.05,0.06,1);
+  thick_line(cx + sin(a)*R*0.30, cy - cos(a)*R*0.30, cx + sin(a)*R*0.80, cy - cos(a)*R*0.80, max(1.6, 2.4*s));
+);
+
+function led(x,y,amt,j) local(X,Y,w,h,r,g,b,i)
+(
+  X = px(x); Y = py(y - ledh*0.5); w = ledw*s; h = ledh*s;
+  j < 8 ? ( r = 0.25; g = 1.0; b = 0.25; ) : ( j < 14 ? ( r = 1.0; g = 0.72; b = 0.1; ) : ( r = 1.0; g = 0.12; b = 0.08; ));
+  // off state
+  gfx_set(r*0.16, g*0.16, b*0.16, 1); gfx_rect(X, Y, w, h);
+  amt > 0 ? (
+    i = 0; loop(3, gfx_set(r, g, b, 0.06*amt); gfx_rect(X - (i+1)*1.5*s, Y - (i+1)*1.5*s, w + (i+1)*3*s, h + (i+1)*3*s); i += 1; );
+    gfx_set(r*0.16 + (r - r*0.16)*amt, g*0.16 + (g - g*0.16)*amt, b*0.16 + (b - b*0.16)*amt, 1);
+    gfx_rect(X, Y, w, h);
+  );
+  gfx_set(1,1,1,0.18); gfx_rect(X, Y, w, h*0.35);
+);
+
+@slider
+
+threshold_k = DB_TO_K(slider1);
+
+left.ClassicLimiter_setThreshold(threshold_k);
+right.ClassicLimiter_setThreshold(threshold_k);
+
+// ReaperJS: adjustable output ceiling (original was fixed at 0.977 = -0.2 dB)
+ceiling_scale = DB_TO_K(slider2) / 0.977;
+
+@block
+
+ext_gr_meter = K_TO_DB(hold_max_gr);
+
+hold_max_gr = 1.0;
+
+@sample
+
+spl0 = left.ClassicLimiter_processSample(spl0);
+spl1 = right.ClassicLimiter_processSample(spl1);
+
+hold_max_gr = min(hold_max_gr, min(left.gr, right.gr));
+
+// ReaperJS: apply the adjustable ceiling
+spl0 *= ceiling_scale;
+spl1 *= ceiling_scale;
+
+// GUI meter (added)
+guigrL = min(guigrL, left.gr);
+guigrR = min(guigrR, right.gr);
+
+@gfx 1440 133
+
+  s = min(gfx_w/W, gfx_h/H);
+  s = min(s, 2048/W);
+  s = max(s, 0.3);
+  ox = floor((gfx_w - W*s)*0.5);
+  oy = floor((gfx_h - H*s)*0.5);
+
+  (gfx_w != last_w || gfx_h != last_h) ? (
+    render_static();
+    last_w = gfx_w; last_h = gfx_h;
+  );
+
+  gfx_set(0.10,0.10,0.11,1); gfx_rect(0, 0, gfx_w, gfx_h);
+  gfx_set(0,0,0,0.5); gfx_rect(ox+2*s, oy+3*s, W*s, H*s);
+  gfx_x = ox; gfx_y = oy; gfx_a = 1; gfx_mode = 0;
+  gfx_blit(10, 1, 0);
+
+  bx = ox; by = oy;
+  now = time_precise();
+  last_t == 0 ? last_t = now;
+  dt = min(0.1, max(0, now - last_t));
+  last_t = now;
+
+  // ---- mouse: drag / wheel / double-click resets ----
+  mx = (mouse_x - ox)/s; my = (mouse_y - oy)/s;
+  lmb = mouse_cap & 1;
+  overT = sqrt((mx-knx)^2 + (my-kny)^2) <= knr + 6 ||
+          (mx >= dspx && mx <= dspx+dspw && my >= dspy && my <= dspy+dsph);
+  overC = sqrt((mx-ckx)^2 + (my-cky)^2) <= ckr + 6 ||
+          (mx >= cdspx && mx <= cdspx+dspw && my >= dspy && my <= dspy+dsph);
+  fine = ((mouse_cap & 4) || (mouse_cap & 8)) ? 0.15 : 1;
+  lmb && !last_lmb ? (
+    hit = overT ? 1 : (overC ? 2 : 0);
+    hit ? (
+      (now - last_click_t < 0.3 && last_click_hit == hit) ? (
+        hit == 1 ? ( slider1 = -5;   slider_automate(1); ) : ( slider2 = -0.2; slider_automate(2); );
+        cml_update(); dragging = 0; last_click_t = 0;
+      ) : (
+        dragging = hit; drag_n = hit == 1 ? (slider1 + 20)/20 : (slider2 + 16)/16;
+        last_click_t = now; last_click_hit = hit;
+      );
+    );
+    lasty = mouse_y;
+  );
+  lmb && dragging ? (
+    dy = mouse_y - lasty; lasty = mouse_y;
+    dy != 0 ? (
+      drag_n = max(0, min(1, drag_n - dy/(200*s) * fine));
+      dragging == 1 ? ( slider1 = floor((-20 + 20*drag_n)*10 + 0.5)/10; slider_automate(1); )
+                    : ( slider2 = floor((-16 + 16*drag_n)*10 + 0.5)/10; slider_automate(2); );
+      cml_update();
+    );
+  );
+  !lmb ? dragging = 0;
+  last_lmb = lmb;
+  mouse_wheel != 0 ? (
+    overT ? ( slider1 = max(-20, min(0, floor((slider1 + mouse_wheel/120*0.5)*10 + 0.5)/10)); slider_automate(1); cml_update(); );
+    overC ? ( slider2 = max(-16, min(0, floor((slider2 + mouse_wheel/120*0.5)*10 + 0.5)/10)); slider_automate(2); cml_update(); );
+    mouse_wheel = 0;
+  );
+
+  // ---- knob ----
+  knob(knx, kny, knr, dragging == 1 ? drag_n : (slider1 + 20)/20);
+  knob(ckx, cky, ckr, dragging == 2 ? drag_n : (slider2 + 16)/16);
+
+  // ---- displays ----
+  show_value(cdspx, slider2);
+  show_value(dspx, slider1);
+
+  // ---- GR LEDs (peak, fast attack, ~15 dB/s release) ----
+  grL = -20*log10(max(guigrL, 0.000001)); guigrL = 1;
+  grR = -20*log10(max(guigrR, 0.000001)); guigrR = 1;
+  mL = max(grL, mL - dt*15); mR = max(grR, mR - dt*15);
+  j = 0;
+  loop(20,
+    led(led_x(j), rowL, max(0, min(1, (mL - j*0.5)/0.5)), j);
+    led(led_x(j), rowR, max(0, min(1, (mR - j*0.5)/0.5)), j);
+    j += 1;
+  );
+
+  // power LED (blue-white)
+  i = 0; loop(6, gfx_set(0.4, 0.7, 1, 0.05); gfx_circle(px(pwrx), py(pwry), (4 + i*1.6)*s, 1, 1); i += 1; );
+  i = 0; loop(6, l = i/5; gfx_set(0.3 + 0.7*l, 0.6 + 0.4*l, 1, 1); gfx_circle(px(pwrx) - 0.8*s*l, py(pwry) - 0.9*s*l, (4 - 3*l)*s, 1, 1); i += 1; );
+
+  // value tooltip
+  tk = dragging ? dragging : (overT ? 1 : (overC ? 2 : 0));
+  tk ? (
+    tk == 1 ? sprintf(#tt, "THRESHOLD %.1f dB", slider1) : sprintf(#tt, "CEILING %.1f dB", slider2);
+    gfx_setfont(2, "Arial", max(6, 9*s), 'b');
+    gfx_measurestr(#tt, tw, th);
+    tx = px(tk == 1 ? knx : ckx) - tw*0.5 - 5*s;
+    ty = py(tk == 1 ? kny + knr : cky + ckr) + 2*s;
+    gfx_set(0.02,0.02,0.02,0.88); gfx_rect(tx, ty, tw + 10*s, th + 4*s);
+    gfx_set(1,0.72,0.25,1); gfx_x = tx + 5*s; gfx_y = ty + 2*s; gfx_drawstr(#tt);
+  );
