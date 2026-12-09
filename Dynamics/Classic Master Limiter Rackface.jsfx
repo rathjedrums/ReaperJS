@@ -1,7 +1,7 @@
 desc:Classic Master Limiter (Rackface GUI) [JClones DSP]
 author: Rathje
-version: 1.0.0
-changelog: Initial release
+version: 1.0.1
+changelog: Displays no longer cover the knob scale numbers
 screenshot: https://github.com/rathjedrums/ReaperJS/raw/main/screenshots/classic-master-limiter-shot.png
 about:
   # Classic Master Limiter (Rackface GUI)
@@ -285,9 +285,9 @@ function cml_update()
 
 fs = 1.5;                        // text size multiplier
 ckx = 290; cky = 47; ckr = 25;   // ceiling knob
-knx = 476; kny = 47; knr = 25;   // threshold knob
-cdspx = 328;                     // ceiling display x
-dspx = 514; dspy = 32; dspw = 78; dsph = 30;
+knx = 480; kny = 47; knr = 25;   // threshold knob
+cdspx = 339;                     // ceiling display x (clear of the knob numbers)
+dspx = 529; dspy = 32; dspw = 78; dsph = 30;
 ledx0 = 646; ledstep = 11.0; ledw = 8; ledh = 7; rowL = 37; rowR = 63;
 pwrx = 890; pwry = 47;
 
