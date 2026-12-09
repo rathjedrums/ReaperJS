@@ -23,6 +23,7 @@ The plugins then appear in the FX browser under **JS: … (Rackface GUI)**.
 | 1175 Compressor (Rackface GUI) | 1175 Compressor (Stillwell) | Dynamics |
 | RS124 Compressor (Rackface GUI) | JClones_RS124 (JClones) — fixed 5–7 dB output peak at startup | Dynamics |
 | Classic Master Limiter (Rackface GUI) | JClones_Classic_Master_Limiter (JClones) — added adjustable output ceiling | Dynamics |
+| RBJ Highpass/Lowpass Filters (Rackface GUI) | RBJ Highpass/Lowpass Filters (Stillwell) | Filter |
 
 ## Screenshots
 
@@ -38,8 +39,13 @@ The plugins then appear in the FX browser under **JS: … (Rackface GUI)**.
 
 ![Classic Master Limiter (Rackface GUI)](screenshots/classic-master-limiter-shot.png)
 
+### RBJ Highpass/Lowpass Filters (Rackface GUI)
+
+![RBJ Highpass/Lowpass Filters (Rackface GUI)](screenshots/rbj-filter-shot.png)
+
 ## License
 
 Each plugin keeps the license of the original it is based on. See the header of
-each file. The 1175 is BSD-licensed © 2006 Thomas Scott Stillwell. The RS124 and the
+each file. The 1175 and the RBJ
+Highpass/Lowpass Filters are BSD-licensed © 2006 Thomas Scott Stillwell. The RS124 and the
 Classic Master Limiter are based on JClones' JSFXClones (MIT License, https://github.com/JClones/JSFXClones).
