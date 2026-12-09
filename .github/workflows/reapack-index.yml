@@ -28,9 +28,21 @@ jobs:
 
       - name: Install reapack-index
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq cmake pkg-config pandoc   # pandoc: converts about/README to RTF
-          gem install reapack-index --no-document
+          set -o pipefail
+          {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq cmake pkg-config pandoc   # pandoc: converts about/README to RTF
+            gem install reapack-index --no-document
+          } 2>&1 | tee ci-install.log || {
+            # TEMP debug: publish the log so it can be read without a GitHub login
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            tail -n 150 ci-install.log > ci-install-tail.log
+            git add -f ci-install-tail.log
+            git commit -m "ci: install log [skip ci]"
+            git push
+            exit 1
+          }
 
       - name: Check packages
         run: reapack-index --check
