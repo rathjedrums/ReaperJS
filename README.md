@@ -24,6 +24,7 @@ The plugins then appear in the FX browser under **JS: … (Rackface GUI)**.
 | RS124 Compressor (Rackface GUI) | JClones_RS124 (JClones) — fixed 5–7 dB output peak at startup | Dynamics |
 | Classic Master Limiter (Rackface GUI) | JClones_Classic_Master_Limiter (JClones) — added adjustable output ceiling | Dynamics |
 | RBJ Highpass/Lowpass Filters (Rackface GUI) | RBJ Highpass/Lowpass Filters (Stillwell) | Filter |
+| RBJ Highpass/Lowpass Filters 2 (Rackface GUI) | RBJ Highpass/Lowpass Filters (Stillwell) — added curve display and live analyser | Filter |
 | Transient Controller (Rackface GUI) | Transient Controller (Michael Gruhn / LOSER) | Dynamics |
 
 ## Screenshots
@@ -44,6 +45,10 @@ The plugins then appear in the FX browser under **JS: … (Rackface GUI)**.
 
 ![RBJ Highpass/Lowpass Filters (Rackface GUI)](screenshots/rbj-filter-shot.png)
 
+### RBJ Highpass/Lowpass Filters 2 (Rackface GUI)
+
+![RBJ Highpass/Lowpass Filters 2 (Rackface GUI)](screenshots/rbj-filter-2-shot.png)
+
 ### Transient Controller (Rackface GUI)
 
 ![Transient Controller (Rackface GUI)](screenshots/transient-controller-shot.png)
@@ -52,6 +57,6 @@ The plugins then appear in the FX browser under **JS: … (Rackface GUI)**.
 
 Each plugin keeps the license of the original it is based on. See the header of
 each file. The 1175 and the RBJ
-Highpass/Lowpass Filters are BSD-licensed © 2006 Thomas Scott Stillwell. The RS124 and the
+Highpass/Lowpass Filters (1 and 2) are BSD-licensed © 2006 Thomas Scott Stillwell. The RS124 and the
 Classic Master Limiter are based on JClones' JSFXClones (MIT License, https://github.com/JClones/JSFXClones). The Transient Controller is
 © 2007 Michael Gruhn (LOSER), released under the GPL (https://www.gnu.org/licenses/gpl.html).

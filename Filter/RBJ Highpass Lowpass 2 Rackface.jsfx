@@ -1,0 +1,730 @@
+desc:RBJ Highpass/Lowpass Filters 2 (Rackface GUI) [Stillwell DSP]
+author: Rathje
+version: 1.0.0
+changelog: Initial release
+screenshot: https://github.com/rathjedrums/ReaperJS/raw/main/screenshots/rbj-filter-2-shot.png
+about:
+  # RBJ Highpass/Lowpass Filters 2 (Rackface GUI)
+
+  Thomas Scott Stillwell's RBJ high-pass / low-pass filter with a half-rack
+  2U GUI: a curve display shows the exact filter response (including the
+  output gain) over a live spectrum analyser of the output, above knobs and
+  red 7-segment displays for high-pass (Hz), low-pass (kHz) and output (dB).
+
+  The audio code is unchanged from Stillwell's original (BSD licence, see
+  below); the curve display and analyser are ReaperJS additions.
+
+  - Drag a knob or its display vertically (Shift/Ctrl = fine), mouse wheel steps
+  - Double-click resets (filters OFF, output 0 dB)
+
+// Copyright 2006, Thomas Scott Stillwell
+// All rights reserved.
+//
+//Redistribution and use in source and binary forms, with or without modification, are permitted 
+//provided that the following conditions are met:
+//
+//Redistributions of source code must retain the above copyright notice, this list of conditions 
+//and the following disclaimer. 
+//
+//Redistributions in binary form must reproduce the above copyright notice, this list of conditions 
+//and the following disclaimer in the documentation and/or other materials provided with the distribution. 
+//
+//The name of Thomas Scott Stillwell may not be used to endorse or 
+//promote products derived from this software without specific prior written permission. 
+//
+//THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR 
+//IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND 
+//FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS 
+//BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES 
+//(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR 
+//PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, 
+//STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF 
+//THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+//tags: filter
+//author: Stillwell (DSP), rackface GUI + curve display added (ReaperJS)
+
+slider1:0<0,1000,10>-HPF
+slider2:22000<1000,22000,100>-LPF
+slider3:0<-20,20,0.1>-Gain
+
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+
+@init
+  ext_tail_size = -1;
+  hpf = 0;
+  gain1 = 0;
+  freq1 = slider1;
+  a1 = 1;
+  s1 = 1;
+  q1 = 1 / (sqrt((a1 + 1/a1)*(1/s1 - 1) + 2));
+  w01 = 2 * $pi * freq1/srate;
+  cosw01 = cos(w01);
+  sinw01 = sin(w01);
+  alpha1 = sinw01 / (2 * q1);
+
+  b01 = (1 + cosw01)/2;
+  b11 = -(1 + cosw01);
+  b21 = (1 + cosw01)/2;
+  a01 = 1 + alpha1;
+  a11 = -2 * cosw01;
+  a21 = 1 - alpha1;
+  b01 /= a01;
+  b11 /= a01;
+  b21 /= a01;
+  a11 /= a01;
+  a21 /= a01;
+
+  lpf = 0;
+  gain3 = 0;
+  freq3 = 22000;
+  a3 = 10^(gain3/40);
+  s3 = 2;
+  q3 = 1 / (sqrt((a3 + 1/a3)*(1/s3 - 1) + 2));
+  w03 = 2 * $pi * freq3/srate;
+  cosw03 = cos(w03);
+  sinw03 = sin(w03);
+  alpha3 = sinw03 / (2 * q3);
+
+  b03 = (1 - cosw03)/2;
+  b13 = (1 - cosw03);
+  b23 = (1 - cosw03)/2;
+  a03 = 1 + alpha3;
+  a13 = -2 * cosw03;
+  a23 = 1 - alpha3;
+  b03 /= a03;
+  b13 /= a03;
+  b23 /= a03;
+  a13 /= a03;
+  a23 /= a03;
+
+  gain = 1;
+
+
+// =====================================================================
+//  Rackface GUI (added) - nothing below changes the audio
+// =====================================================================
+gfx_ext_retina = 1;
+W = 480; H = 177;                // half-rack (9.5") x 2U
+
+// ---- live output analyser (ReaperJS addition; reads the signal only) ----
+an_N = 4096; an_HOP = 1024; an_NB = 60;
+an_in = 0; an_win = 5000; an_bfc = 10000; an_blo = 10100; an_bhi = 10200; an_bwf = 10300; an_lvp = 10400; an_lv = 10500;
+an_fft = 65536;                  // 2*an_N complex, inside one 65536 block
+an_i = 0;
+loop(an_N,
+  an_x = 2*$pi*an_i/(an_N-1);
+  an_win[an_i] = 0.35875 - 0.48829*cos(an_x) + 0.14128*cos(2*an_x) - 0.01168*cos(3*an_x);
+  an_i += 1;
+);
+an_norm = 20*log10(an_N*0.5*0.35875);
+an_nbv = 0; an_k = 0;
+loop(an_NB,
+  an_f = 20*2^(an_k/6); an_bfc[an_k] = an_f;
+  an_lo = ceil(an_f*2^(-1/12)*an_N/srate); an_hi = floor(an_f*2^(1/12)*an_N/srate);
+  an_hi < an_lo ? ( an_lo = an_hi = floor(an_f*an_N/srate + 0.5); );
+  an_blo[an_k] = max(1, an_lo); an_bhi[an_k] = min(an_N/2 - 1, max(an_blo[an_k], an_hi));
+  an_bwf[an_k] = an_f*(2^(1/12) - 2^(-1/12)) / (srate/an_N);
+  an_f*2^(1/12) < srate*0.5 ? an_nbv = an_k + 1;
+  an_lvp[an_k] = 0; an_lv[an_k] = -300;
+  an_k += 1;
+);
+an_pos = 0; an_hc = 0;
+
+function an_frame() local(i, idx, k, b, sum, re, im, pw)
+(
+  i = 0; idx = an_pos;
+  loop(an_N,
+    an_fft[2*i] = an_in[idx] * an_win[i]; an_fft[2*i+1] = 0;
+    idx += 1; idx >= an_N ? idx = 0;
+    i += 1;
+  );
+  fft(an_fft, an_N); fft_permute(an_fft, an_N);
+  k = 0;
+  loop(an_nbv,
+    sum = 0; b = an_blo[k];
+    loop(an_bhi[k] - an_blo[k] + 1, re = an_fft[2*b]; im = an_fft[2*b+1]; sum += re*re + im*im; b += 1; );
+    pw = sum/(an_bhi[k] - an_blo[k] + 1) * an_bwf[k];
+    an_lvp[k] = an_lvp[k]*0.8 + pw*0.2;
+    an_lv[k] = 10*log10(an_lvp[k] + 0.000000000000000000000000000001) - an_norm;
+    k += 1;
+  );
+);
+
+// magnitude (dB) of a biquad  y = b0 x + b1 x1 + b2 x2 - a1 y1 - a2 y2  at angular freq w
+function bq_db(b0,b1,b2,a1,a2,w) local(c1,c2,num,den)
+(
+  c1 = cos(w); c2 = cos(2*w);
+  num = b0*b0 + b1*b1 + b2*b2 + 2*(b0*b1 + b1*b2)*c1 + 2*b0*b2*c2;
+  den = 1 + a1*a1 + a2*a2 + 2*(a1 + a1*a2)*c1 + 2*a2*c2;
+  10*log10(max(num, 0.000000000000000000001)/max(den, 0.000000000000000000001));
+);
+fs = 1.5;                        // text size multiplier
+
+// knobs: 0 high-pass, 1 low-pass, 2 output gain
+gk_x = 100000; gk_d = 100010;
+gk_x[0] = 113; gk_x[1] = 241; gk_x[2] = 369;
+knr = 15; kny = 137;
+dsp_off = 35; dspy = 124; dspw = 54; dsph = 22;
+// curve display
+cdx = 14; cdy = 20; cdw = 452; cdh = 76;
+cpl = cdx + 26; cpr = cdx + cdw - 6; cpt = cdy + 6; cpb = cdy + cdh - 14;
+segk = 0.7;                      // 7-segment digit size factor
+dragging = 0; last_lmb = 0; last_w = 0; last_h = 0;
+
+function rbj_update()
+(
+  freq1 = slider1;
+  freq3 = slider2;
+  gain = 10^(slider3/20);
+
+  slider1 == 0 ? hpf = 0 : hpf = 1;
+  slider2 == 22000 ? lpf = 0 : lpf = 1;
+
+  a1 = 1;
+  s1 = 1;
+  q1 = 1 / (sqrt((a1 + 1/a1)*(1/s1 - 1) + 2));
+  w01 = 2 * $pi * freq1/srate;
+  cosw01 = cos(w01);
+  sinw01 = sin(w01);
+  alpha1 = sinw01 / (2 * q1);
+
+  b01 = (1 + cosw01)/2;
+  b11 = -(1 + cosw01);
+  b21 = (1 + cosw01)/2;
+  a01 = 1 + alpha1;
+  a11 = -2 * cosw01;
+  a21 = 1 - alpha1;
+  b01 /= a01;
+  b11 /= a01;
+  b21 /= a01;
+  a11 /= a01;
+  a21 /= a01;
+
+  a3 = 1;
+  s3 = 1;
+  q3 = 1 / (sqrt((a3 + 1/a3)*(1/s3 - 1) + 2));
+  w03 = 2 * $pi * freq3/srate;
+  cosw03 = cos(w03);
+  sinw03 = sin(w03);
+  alpha3 = sinw03 / (2 * q3);
+
+  b03 = (1 - cosw03)/2;
+  b13 = (1 - cosw03);
+  b23 = (1 - cosw03)/2;
+  a03 = 1 + alpha3;
+  a13 = -2 * cosw03;
+  a23 = 1 - alpha3;
+  b03 /= a03;
+  b13 /= a03;
+  b23 /= a03;
+  a13 /= a03;
+  a23 /= a03;
+);
+
+function px(v) ( bx + v*s );
+function py(v) ( by + v*s );
+
+function rnd()
+(
+  seed = seed * 16807;
+  seed -= floor(seed / 2147483647) * 2147483647;
+  seed / 2147483647;
+);
+
+function thick_line(x1,y1,x2,y2,w) local(dx,dy,l,nx,ny)
+(
+  dx = x2-x1; dy = y2-y1; l = sqrt(dx*dx+dy*dy);
+  l > 0 ? (
+    w < 1.6 ? (
+      gfx_line(x1,y1,x2,y2,1);
+    ) : (
+      nx = -dy/l*w*0.5; ny = dx/l*w*0.5;
+      gfx_triangle(x1+nx,y1+ny, x2+nx,y2+ny, x2-nx,y2-ny, x1-nx,y1-ny);
+      gfx_line(x1,y1,x2,y2,1);
+    );
+  );
+);
+
+function txt(x,y,str,size,align) local(w,h)
+(
+  gfx_setfont(1, "Arial", max(5, size*fs*s), 'b');
+  gfx_measurestr(str, w, h);
+  gfx_x = px(x) - (align==1 ? 0 : (align==2 ? w : w*0.5));
+  gfx_y = py(y) - h*0.5;
+  gfx_drawstr(str);
+);
+
+function txtb(x,y,str,size,align) local(w,h,x0)
+(
+  gfx_setfont(1, "Arial", max(5, size*fs*s), 'b');
+  gfx_measurestr(str, w, h);
+  x0 = px(x) - (align==1 ? 0 : (align==2 ? w : w*0.5)) - 0.35*s;
+  gfx_y = py(y) - h*0.5; gfx_x = x0;         gfx_drawstr(str);
+  gfx_y = py(y) - h*0.5; gfx_x = x0 + 0.7*s; gfx_drawstr(str);
+);
+
+function screw(x,y,r,rot) local(i,l,cx,cy,R,c,sn)
+(
+  cx = px(x); cy = py(y); R = r*s;
+  gfx_set(0,0,0,0.45); gfx_circle(cx+0.8*s, cy+1.3*s, R*1.03, 1, 1);
+  i = 0;
+  loop(10, l = 0.42 + 0.45*i/9; gfx_set(l,l,l*1.03,1);
+    gfx_circle(cx - R*0.22*i/9, cy - R*0.26*i/9, R*(1 - i/13), 1, 1); i += 1; );
+  gfx_set(0.2,0.2,0.2,0.6); gfx_circle(cx, cy, R, 0, 1);
+  c = cos(rot); sn = sin(rot);
+  gfx_set(0.15,0.15,0.16,1);
+  thick_line(cx - c*R*0.7, cy - sn*R*0.7, cx + c*R*0.7, cy + sn*R*0.7, max(1.1, R*0.22));
+  thick_line(cx + sn*R*0.7, cy - c*R*0.7, cx - sn*R*0.7, cy + c*R*0.7, max(1.1, R*0.22));
+);
+
+function slot(x,y,w,h) local(r)
+(
+  r = h*0.5;
+  gfx_set(0.55,0.56,0.58,1);
+  gfx_rect(px(x-w*0.5+r), py(y-r-0.8), (w-h)*s, (h+1.6)*s);
+  gfx_circle(px(x-w*0.5+r), py(y), (r+0.8)*s, 1, 1);
+  gfx_circle(px(x+w*0.5-r), py(y), (r+0.8)*s, 1, 1);
+  gfx_set(0.02,0.02,0.025,1);
+  gfx_rect(px(x-w*0.5+r), py(y-r), (w-h)*s, h*s);
+  gfx_circle(px(x-w*0.5+r), py(y), r*s, 1, 1);
+  gfx_circle(px(x+w*0.5-r), py(y), r*s, 1, 1);
+);
+
+function k_ang(n) ( (-135 + 270*n) * $pi/180 );
+
+// 7-segment digit; mask bits: a b c d e f g = 1 2 4 8 16 32 64
+function seg_h(x1,x2,yc,t) ( gfx_triangle(x1,yc, x1+t*0.5,yc-t*0.5, x2-t*0.5,yc-t*0.5, x2,yc, x2-t*0.5,yc+t*0.5, x1+t*0.5,yc+t*0.5); );
+function seg_v(xc,y1,y2,t) ( gfx_triangle(xc,y1, xc+t*0.5,y1+t*0.5, xc+t*0.5,y2-t*0.5, xc,y2, xc-t*0.5,y2-t*0.5, xc-t*0.5,y1+t*0.5); );
+function seg_one(i,on,x,y,w,h,t,g) local(hh)
+(
+  on ? gfx_set(1, 0.16, 0.08, 1) : gfx_set(0.22, 0.03, 0.02, 1);
+  hh = h*0.5;
+  i == 0 ? seg_h(x+g, x+w-g, y, t);
+  i == 1 ? seg_v(x+w, y+g, y+hh-g, t);
+  i == 2 ? seg_v(x+w, y+hh+g, y+h-g, t);
+  i == 3 ? seg_h(x+g, x+w-g, y+h, t);
+  i == 4 ? seg_v(x, y+hh+g, y+h-g, t);
+  i == 5 ? seg_v(x, y+g, y+hh-g, t);
+  i == 6 ? seg_h(x+g, x+w-g, y+hh, t);
+);
+function seg7(x,y,mask) local(i,b,X,Y,w,h,t,g)
+(
+  X = px(x); Y = py(y); w = 9*segk*s; h = 18*segk*s; t = max(1.2, 2.4*segk*s); g = 0.9*segk*s;
+  i = 0; b = 1;
+  loop(7,
+    seg_one(i, (mask & b) != 0, X, Y, w, h, t, g);
+    i += 1; b *= 2;
+  );
+);
+function digit_mask(d)
+(
+  d == 0 ? 63 : (d == 1 ? 6 : (d == 2 ? 91 : (d == 3 ? 79 : (d == 4 ? 102 :
+  (d == 5 ? 109 : (d == 6 ? 125 : (d == 7 ? 7 : (d == 8 ? 127 : 111))))))));
+);
+
+
+// machined aluminium knob
+function knob(x,y,r,n) local(cx,cy,R,a,i,l,ang,sn,c,lit)
+(
+  cx = px(x); cy = py(y); R = r*s;
+  a = k_ang(n);
+  i = 0; loop(5, gfx_set(0,0,0,0.10); gfx_circle(cx + 2*s, cy + 3.5*s, R + (5-i)*0.8*s, 1, 1); i += 1; );
+  // knurled skirt
+  gfx_set(0.18,0.18,0.19,1); gfx_circle(cx, cy, R, 1, 1);
+  i = 0;
+  loop(60,
+    ang = a + i/60*2*$pi; sn = sin(ang); c = cos(ang);
+    lit = max(0, -0.707*sn + 0.707*c);
+    l = 0.30 + 0.45*lit;
+    gfx_set(l, l, l*1.03, 1);
+    gfx_line(cx + sn*R*0.86, cy - c*R*0.86, cx + sn*R*0.99, cy - c*R*0.99, 1);
+    i += 1;
+  );
+  // machined face with concentric rings
+  i = 0;
+  loop(22,
+    l = 0.62 + 0.22*(i/21) + ((i - floor(i/2)*2) ? 0.04 : -0.02);
+    gfx_set(l, l, l*1.02, 1);
+    gfx_circle(cx - R*0.08*i/21, cy - R*0.10*i/21, R*0.84*(1 - i/24), 1, 1);
+    i += 1;
+  );
+  gfx_set(0,0,0,0.45); gfx_circle(cx, cy, R*0.84, 0, 1);
+  gfx_set(1,1,1,0.18); gfx_circle(cx - R*0.3, cy - R*0.35, R*0.25, 1, 1);
+  // engraved black index line
+  gfx_set(0.05,0.05,0.06,1);
+  thick_line(cx + sin(a)*R*0.30, cy - cos(a)*R*0.30, cx + sin(a)*R*0.80, cy - cos(a)*R*0.80, max(1.6, 2.4*s));
+);
+
+
+function k_norm(k)
+(
+  k == 0 ? slider1/1000 : ( k == 1 ? (slider2 - 1000)/21000 : (slider3 + 20)/40 );
+);
+
+function k_set(k,n)
+(
+  n = max(0, min(1, n));
+  k == 0 ? ( slider1 = floor(n*100 + 0.5)*10;               slider_automate(1); );
+  k == 1 ? ( slider2 = 1000 + floor(n*210 + 0.5)*100;       slider_automate(2); );
+  k == 2 ? ( slider3 = floor((-20 + 40*n)*10 + 0.5)/10;     slider_automate(4); );
+  rbj_update();
+);
+
+function k_default(k) ( k == 0 ? 0 : (k == 1 ? 1 : 0.5) );
+
+// 4-cell 7-segment display; dp = cell index the decimal point follows (-1 = none)
+function show4(x,m0,m1,m2,m3,dp) local(i)
+(
+  i = dspy + (dsph - 18*segk)*0.5;
+  seg7(x + 5,          i, m0);
+  seg7(x + 5 + 11.2,   i, m1);
+  seg7(x + 5 + 22.4,   i, m2);
+  seg7(x + 5 + 36.2,   i, m3);
+  dp == 2 ? ( gfx_set(1, 0.16, 0.08, 1); gfx_circle(px(x + 5 + 33), py(i + 18*segk), 1.1*s, 1, 1); );
+  gfx_gradrect(px(x), py(dspy), dspw*s, dsph*0.45*s, 1,1,1,0.07, 0,0,0,0, 0,0,0,-0.07/(dsph*0.45*s));
+);
+
+function show_display(k) local(x,v,d3,d2,d1,d0,M_O,M_F)
+(
+  x = gk_x[k] + dsp_off;
+  M_O = 63; M_F = 113;
+  k == 0 ? (
+    slider1 <= 0 ? show4(x, 0, M_O, M_F, M_F, -1) : (
+      v = floor(slider1 + 0.5);
+      d3 = floor(v/1000); d2 = floor(v/100) - d3*10; d1 = floor(v/10) - floor(v/100)*10; d0 = v - floor(v/10)*10;
+      show4(x, d3 ? digit_mask(d3) : 0, (d3 || d2) ? digit_mask(d2) : 0, digit_mask(d1), digit_mask(d0), -1);
+    );
+  );
+  k == 1 ? (
+    slider2 >= 22000 ? show4(x, 0, M_O, M_F, M_F, -1) : (
+      v = floor(slider2/100 + 0.5);      // tenths of kHz
+      d2 = floor(v/100); d1 = floor(v/10) - d2*10; d0 = v - floor(v/10)*10;
+      show4(x, 0, d2 ? digit_mask(d2) : 0, digit_mask(d1), digit_mask(d0), 2);
+    );
+  );
+  k == 2 ? (
+    v = floor(abs(slider3)*10 + 0.5);
+    d2 = floor(v/100); d1 = floor(v/10) - d2*10; d0 = v - floor(v/10)*10;
+    show4(x, slider3 < -0.04 ? 64 : 0, d2 ? digit_mask(d2) : 0, digit_mask(d1), digit_mask(d0), 2);
+  );
+);
+
+function scale(k,nt,majevery) local(i,a,r1,r2,maj)
+(
+  i = 0;
+  loop(nt,
+    a = k_ang(i/(nt-1)); maj = (i - floor(i/majevery)*majevery) == 0;
+    r1 = knr + 3; r2 = knr + (maj ? 7 : 5);
+    thick_line(px(gk_x[k]+sin(a)*r1), py(kny-cos(a)*r1), px(gk_x[k]+sin(a)*r2), py(kny-cos(a)*r2), (maj ? 1.4 : 1.0)*s);
+    i += 1;
+  );
+);
+function klab(k,n,str) local(a)
+(
+  a = k_ang(n);
+  txt(gk_x[k] + sin(a)*(knr+12), kny - cos(a)*(knr+12), str, 6.5, 0);
+);
+
+// curve display mapping: 20 Hz..20 kHz, +12..-36 dB
+function cfx(f) ( cpl + log(max(f,20)/20)/log(1000)*(cpr - cpl) );
+function cfy(d) ( cpt + max(0, min(1, (12 - d)/48))*(cpb - cpt) );
+
+function render_static() local(i,j,x,y,l,len,Wp,Hp,f)
+(
+  bx = 0; by = 0;
+  Wp = ceil(W*s); Hp = ceil(H*s);
+  gfx_setimgdim(10, 0, 0);
+  gfx_setimgdim(10, Wp, Hp);
+  gfx_dest = 10;
+  gfx_mode = 0;
+  seed = 1006;
+
+  // --- brushed blue anodised aluminium ---
+  i = 0;
+  loop(Hp, l = 0.92 + rnd()*0.12; gfx_set(0.13*l, 0.21*l, 0.36*l, 1); gfx_line(0, i, Wp, i, 0); i += 1; );
+  loop(Hp*4,
+    y = floor(rnd()*Hp); x = rnd()*Wp; len = (20 + rnd()*220)*s; l = 0.7 + rnd()*0.6;
+    gfx_set(0.20*l, 0.30*l, 0.48*l, 0.18); gfx_line(x, y, x+len, y, 0);
+  );
+  gfx_gradrect(0, 0, Wp, Hp*0.5, 1,1,1,0.08, 0,0,0,0, 0,0,0,-0.08/(Hp*0.5));
+  gfx_gradrect(0, Hp*0.5, Wp, Hp*0.5, 0,0,0,0, 0,0,0,0, 0,0,0,0.18/(Hp*0.5));
+  gfx_set(0.6,0.7,0.85,0.6); gfx_line(0, 0, Wp, 0, 0);
+  gfx_set(0,0,0,0.6); gfx_line(0, Hp-1, Wp, Hp-1, 0);
+
+  // half-rack: four corner screws, no ears
+  screw(8, 8, 4.2, 0.4); screw(W-8, 8, 4.2, 1.1); screw(8, H-8, 4.2, 0.8); screw(W-8, H-8, 4.2, 0.2);
+
+  // --- white print ---
+  gfx_set(0.94,0.95,0.97,0.95);
+  txtb(18, 10.5, "RBJ FILTER 2", 9, 1);
+  txt(W - 18, 10.5, "HIGH-PASS / LOW-PASS", 6, 2);
+  txtb(16, 118, "RBJ", 9, 1);
+  txtb(16, 132, "FILTER 2", 6.5, 1);
+  gfx_rect(px(16), py(146), 58*s, 13*s, 1);
+  gfx_set(0.14,0.22,0.38,1); txt(45, 152.5, "REAPERJS", 5.5, 0);
+
+  gfx_set(0.94,0.95,0.97,0.95);
+  // high-pass: OFF .. 1 kHz
+  scale(0, 11, 5);
+  klab(0, 0, "OFF"); klab(0, 0.25, "250"); klab(0, 0.5, "500"); klab(0, 0.75, "750"); klab(0, 1, "1k");
+  // low-pass: 1 kHz .. 22 kHz (= OFF)
+  scale(1, 22, 5);
+  klab(1, 0, "1k"); klab(1, 5/21, "6k"); klab(1, 10/21, "11k"); klab(1, 15/21, "16k"); klab(1, 1, "OFF");
+  // output: -20 .. +20 dB
+  scale(2, 41, 10);
+  klab(2, 0, "-20"); klab(2, 0.25, "-10"); klab(2, 0.5, "0"); klab(2, 0.75, "+10"); klab(2, 1, "+20");
+
+  // displays
+  j = 0;
+  loop(3,
+    x = gk_x[j] + dsp_off;
+    gfx_set(0.94,0.95,0.97,0.95);
+    txtb(x + dspw*0.5, 112, j == 0 ? "HIGH-PASS" : (j == 1 ? "LOW-PASS" : "OUTPUT"), 7, 0);
+    txt(x + dspw*0.5, dspy + dsph + 9, j == 0 ? "Hz" : (j == 1 ? "kHz" : "dB"), 6.5, 0);
+    gfx_set(0.55,0.62,0.75,1); gfx_rect(px(x-1), py(dspy-1), (dspw+2)*s, (dsph+2)*s);
+    gfx_set(0.03,0.01,0.01,1); gfx_rect(px(x), py(dspy), dspw*s, dsph*s);
+    gfx_gradrect(px(x), py(dspy), dspw*s, 6*s, 0,0,0,0.6, 0,0,0,0, 0,0,0,-0.6/(6*s));
+    j += 1;
+  );
+
+  // ---- curve display frame + grid ----
+  gfx_set(0.55,0.62,0.75,1); gfx_rect(px(cdx-1), py(cdy-1), (cdw+2)*s, (cdh+2)*s);
+  gfx_set(0.02,0.035,0.06,1); gfx_rect(px(cdx), py(cdy), cdw*s, cdh*s);
+  gfx_gradrect(px(cdx), py(cdy), cdw*s, 7*s, 0,0,0,0.6, 0,0,0,0, 0,0,0,-0.6/(7*s));
+  i = 0;
+  loop(10,
+    f = i == 0 ? 50 : (i == 1 ? 100 : (i == 2 ? 200 : (i == 3 ? 500 : (i == 4 ? 1000 :
+       (i == 5 ? 2000 : (i == 6 ? 5000 : (i == 7 ? 10000 : (i == 8 ? 20 : 20000))))))));
+    gfx_set(0.35,0.5,0.75, i < 8 ? 0.22 : 0.12); gfx_line(px(cfx(f)), py(cpt), px(cfx(f)), py(cpb), 0);
+    i < 8 ? (
+      gfx_set(0.6,0.72,0.9,0.9);
+      f >= 1000 ? sprintf(#t, "%dk", f/1000) : sprintf(#t, "%d", f);
+      txt(cfx(f), cpb + 7, #t, 5, 0);
+    );
+    i += 1;
+  );
+  i = 0;
+  loop(5,
+    l = 12 - i*12;
+    gfx_set(0.35,0.5,0.75, l == 0 ? 0.45 : 0.22); gfx_line(px(cpl), py(cfy(l)), px(cpr), py(cfy(l)), 0);
+    gfx_set(0.6,0.72,0.9,0.9);
+    sprintf(#t, l > 0 ? "+%d" : "%d", l); txt(cpl - 3, cfy(l), #t, 5, 2);
+    i += 1;
+  );
+
+  gfx_dest = -1;
+);
+
+function hit_k(mx,my) local(k,r,x)
+(
+  r = -1; k = 0;
+  loop(3,
+    x = gk_x[k];
+    (sqrt((mx-x)^2 + (my-kny)^2) <= knr + 6 ||
+     (mx >= x+dsp_off && mx <= x+dsp_off+dspw && my >= dspy && my <= dspy+dsph)) ? r = k;
+    k += 1;
+  );
+  r;
+);
+
+@slider
+  freq1 = slider1;
+  freq3 = slider2;
+  gain = 10^(slider3/20);
+
+  slider1 == 0 ? hpf = 0 : hpf = 1;
+  slider2 == 22000 ? lpf = 0 : lpf = 1;
+
+  a1 = 1;
+  s1 = 1;
+  q1 = 1 / (sqrt((a1 + 1/a1)*(1/s1 - 1) + 2));
+  w01 = 2 * $pi * freq1/srate;
+  cosw01 = cos(w01);
+  sinw01 = sin(w01);
+  alpha1 = sinw01 / (2 * q1);
+
+  b01 = (1 + cosw01)/2;
+  b11 = -(1 + cosw01);
+  b21 = (1 + cosw01)/2;
+  a01 = 1 + alpha1;
+  a11 = -2 * cosw01;
+  a21 = 1 - alpha1;
+  b01 /= a01;
+  b11 /= a01;
+  b21 /= a01;
+  a11 /= a01;
+  a21 /= a01;
+
+  a3 = 1;
+  s3 = 1;
+  q3 = 1 / (sqrt((a3 + 1/a3)*(1/s3 - 1) + 2));
+  w03 = 2 * $pi * freq3/srate;
+  cosw03 = cos(w03);
+  sinw03 = sin(w03);
+  alpha3 = sinw03 / (2 * q3);
+
+  b03 = (1 - cosw03)/2;
+  b13 = (1 - cosw03);
+  b23 = (1 - cosw03)/2;
+  a03 = 1 + alpha3;
+  a13 = -2 * cosw03;
+  a23 = 1 - alpha3;
+  b03 /= a03;
+  b13 /= a03;
+  b23 /= a03;
+  a13 /= a03;
+  a23 /= a03;
+
+
+@sample
+  hpf != 0 ? (
+  ospl0 = spl0;
+  spl0 = b01 * spl0 + b11 * xl11 + b21 * xl21 - a11 * yl11 - a21 * yl21;
+  xl21 = xl11;
+  xl11 = ospl0;
+  yl21 = yl11;
+  yl11 = spl0;
+
+  ospl1 = spl1;
+  spl1 = b01 * spl1 + b11 * xr11 + b21 * xr21 - a11 * yr11 - a21 * yr21;
+  xr21 = xr11;
+  xr11 = ospl1;
+  yr21 = yr11;
+  yr11 = spl1;
+  );
+
+  lpf != 0 ? (
+  ospl0 = spl0;
+  spl0 = b03 * spl0 + b13 * xl13 + b23 * xl23 - a13 * yl13 - a23 * yl23;
+  xl23 = xl13;
+  xl13 = ospl0;
+  yl23 = yl13;
+  yl13 = spl0;
+
+  ospl1 = spl1;
+  spl1 = b03 * spl1 + b13 * xr13 + b23 * xr23 - a13 * yr13 - a23 * yr23;
+  xr23 = xr13;
+  xr13 = ospl1;
+  yr23 = yr13;
+  yr13 = spl1;
+  );
+
+  spl0 *= gain;
+  spl1 *= gain;
+
+  // ReaperJS: feed the output analyser (reads the signal only)
+  an_in[an_pos] = (spl0 + spl1)*0.5;
+  an_pos += 1; an_pos >= an_N ? an_pos = 0;
+  an_hc += 1; an_hc >= an_HOP ? ( an_hc = 0; an_frame(); );
+
+@gfx 720 266
+
+  s = min(gfx_w/W, gfx_h/H);
+  s = min(s, 2048/W);
+  s = max(s, 0.3);
+  ox = floor((gfx_w - W*s)*0.5);
+  oy = floor((gfx_h - H*s)*0.5);
+
+  // redraw the static panel when the size changed or the image is missing
+  gfx_getimgdim(10, img_w, img_h);
+  (gfx_w != last_w || gfx_h != last_h || img_w != ceil(W*s) || img_h != ceil(H*s)) ? (
+    render_static();
+    last_w = gfx_w; last_h = gfx_h;
+  );
+
+  gfx_set(0.10,0.10,0.11,1); gfx_rect(0, 0, gfx_w, gfx_h);
+  gfx_set(0,0,0,0.5); gfx_rect(ox+2*s, oy+3*s, W*s, H*s);
+  gfx_x = ox; gfx_y = oy; gfx_a = 1; gfx_mode = 0;
+  gfx_blit(10, 1, 0);
+
+  bx = ox; by = oy;
+  now = time_precise();
+
+  // ---- mouse ----
+  mx = (mouse_x - ox)/s; my = (mouse_y - oy)/s;
+  lmb = mouse_cap & 1;
+  hov = hit_k(mx, my);
+  fine = ((mouse_cap & 4) || (mouse_cap & 8)) ? 0.15 : 1;
+  lmb && !last_lmb ? (
+    hov >= 0 ? (
+      (now - last_click_t < 0.3 && last_click_k == hov) ? (
+        k_set(hov, k_default(hov)); dragging = 0; last_click_t = 0;
+      ) : (
+        dragging = hov + 1; drag_n = k_norm(hov);
+        last_click_t = now; last_click_k = hov;
+      );
+    );
+    lasty = mouse_y;
+  );
+  lmb && dragging ? (
+    dy = mouse_y - lasty; lasty = mouse_y;
+    dy != 0 ? (
+      drag_n = max(0, min(1, drag_n - dy/(200*s) * fine));
+      k_set(dragging - 1, drag_n);
+    );
+  );
+  !lmb ? dragging = 0;
+  last_lmb = lmb;
+  mouse_wheel != 0 ? (
+    hov >= 0 ? k_set(hov, k_norm(hov) + (mouse_wheel > 0 ? 1 : -1) * (hov == 0 ? 0.01 : (hov == 1 ? 1/210 : 0.0125)));
+    mouse_wheel = 0;
+  );
+
+  // ---- knobs + displays ----
+  k = 0;
+  loop(3,
+    knob(gk_x[k], kny, knr, dragging == k+1 ? drag_n : k_norm(k));
+    show_display(k);
+    k += 1;
+  );
+
+  // ---- curve display: analyser (output, 0..-84 dBFS mapped to the plot) ----
+  k = 0;
+  loop(an_nbv - 1,
+    an_lv[k] > -200 && an_lv[k+1] > -200 ? (
+      x1 = px(cfx(an_bfc[k])); x2 = px(cfx(an_bfc[k+1]));
+      y1 = py(cpt + max(0, min(1, -an_lv[k]/84))*(cpb - cpt));
+      y2 = py(cpt + max(0, min(1, -an_lv[k+1]/84))*(cpb - cpt));
+      gfx_set(0.3, 0.55, 0.9, 0.18); gfx_triangle(x1, y1, x2, y2, x2, py(cpb), x1, py(cpb));
+      gfx_set(0.55, 0.75, 1, 0.55); gfx_line(x1, y1, x2, y2, 1);
+    );
+    k += 1;
+  );
+  // exact response of the running filters (+ output gain)
+  i = 0; c_g = 20*log10(max(gain, 0.000001));
+  loop(161,
+    f = 20*1000^(i/160);
+    c_w = 2*$pi*min(f, srate*0.499)/srate;     // NB: not "w" - EEL names are case-insensitive (w == W)
+    d = c_g;
+    hpf != 0 ? d += bq_db(b01, b11, b21, a11, a21, c_w);
+    lpf != 0 ? d += bq_db(b03, b13, b23, a13, a23, c_w);
+    xx = px(cfx(f)); yy = py(cfy(d));
+    i > 0 ? (
+      gfx_set(0.95, 0.75, 0.25, 0.16);
+      gfx_triangle(cx_prev, py(cfy(0)), xx, py(cfy(0)), xx, yy, cx_prev, cy_prev);
+      gfx_set(1, 0.85, 0.35, 1);
+      thick_line(cx_prev, cy_prev, xx, yy, max(1, 1.6*s));
+    );
+    cx_prev = xx; cy_prev = yy;
+    i += 1;
+  );
+  hpf != 0 ? ( gfx_set(1,0.85,0.35,0.5); gfx_line(px(cfx(slider1)), py(cpt), px(cfx(slider1)), py(cpb), 0); );
+  lpf != 0 ? ( gfx_set(1,0.85,0.35,0.5); gfx_line(px(cfx(slider2)), py(cpt), px(cfx(slider2)), py(cpb), 0); );
+  gfx_gradrect(px(cdx), py(cdy), cdw*s, cdh*0.4*s, 1,1,1,0.05, 0,0,0,0, 0,0,0,-0.05/(cdh*0.4*s));
+
+  // tooltip
+  tk = dragging ? dragging - 1 : hov;
+  tk >= 0 ? (
+    tk == 0 ? ( slider1 <= 0 ? #tt = "HIGH-PASS OFF" : sprintf(#tt, "HIGH-PASS %d Hz", slider1); );
+    tk == 1 ? ( slider2 >= 22000 ? #tt = "LOW-PASS OFF" : sprintf(#tt, "LOW-PASS %d Hz", slider2); );
+    tk == 2 ? sprintf(#tt, "OUTPUT %.1f dB", slider3);
+    gfx_setfont(2, "Arial", max(6, 9*s), 'b');
+    gfx_measurestr(#tt, tw, th);
+    tx = px(gk_x[tk]) - tw*0.5 - 5*s; ty = py(kny + knr) + 2*s;
+    gfx_set(0.02,0.02,0.02,0.88); gfx_rect(tx, ty, tw + 10*s, th + 4*s);
+    gfx_set(1,0.72,0.25,1); gfx_x = tx + 5*s; gfx_y = ty + 2*s; gfx_drawstr(#tt);
+  );
