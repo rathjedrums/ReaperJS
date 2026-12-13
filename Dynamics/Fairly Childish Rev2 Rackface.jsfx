@@ -1,0 +1,935 @@
+desc:Fairly Childish Rev2 (Rackface GUI) [ReaperJS]
+author: Rathje
+version: 1.0.0
+changelog: Initial release
+screenshot: https://github.com/rathjedrums/ReaperJS/raw/main/screenshots/fairly-childish-rev2-shot.png
+about:
+  # Fairly Childish Rev2 (Rackface GUI)
+
+  A modified version of Thomas Scott Stillwell's Fairly Childish compressor/limiter
+  (BSD licence, see below) with tube and transformer saturation added by
+  ReaperJS. This is not an official Stillwell release; his original is
+  available as the separate "Fairly Childish" plugins in this repository.
+
+  ReaperJS changes (all marked "ReaperJS rev2" in the code):
+  - SATURATION 0-100 % (default 30 %): input transformer (low-weighted, before
+    the detector), push-pull tube stage between gain reduction and makeup gain
+    (drive rises with gain reduction; in Lat/Vert mode on Mid and Side), output
+    transformer, 18 Hz high-pass and gentle air roll-off
+  - At 0 % the audio path is exactly Stillwell's original
+  - ON/OFF switch bypasses the processing
+  - Dark grey 670-style faceplate, otherwise the same GUI as Fairly Childish
+
+// Copyright 2006, Thomas Scott Stillwell
+// All rights reserved.
+//
+//Redistribution and use in source and binary forms, with or without modification, are permitted 
+//provided that the following conditions are met:
+//
+//Redistributions of source code must retain the above copyright notice, this list of conditions 
+//and the following disclaimer. 
+//
+//Redistributions in binary form must reproduce the above copyright notice, this list of conditions 
+//and the following disclaimer in the documentation and/or other materials provided with the distribution. 
+//
+//The name of Thomas Scott Stillwell may not be used to endorse or 
+//promote products derived from this software without specific prior written permission. 
+//
+//THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR 
+//IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND 
+//FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS 
+//BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES 
+//(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR 
+//PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, 
+//STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF 
+//THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+//tags: dynamics compressor limiter saturation
+//author: Stillwell (original DSP); modified by ReaperJS (rev2 saturation, GUI)
+
+slider1:0<-60,0,0.1>-Threshold (dB)
+slider2:70<0.1,100,0.1>-Bias
+slider3:0<-30,30,0.1>-Makeup Gain
+slider4:2<0,3,1{Left/Right (Blown Capacitor),Lat/Vert (Blown Capacitor),Left/Right,Lat/Vert}>-AGC
+slider5:1<1,6,1>-Time Constant
+slider6:100<1,10000,1>-Level Detector RMS Window
+slider7:1<1,50,0.1>-Current Compression Ratio
+slider8:0<-90,0,0.1>-Gain Reduction
+slider9:1<0,1,1{Off,On}>-Power
+slider10:30<0,100,1>-Saturation (%)
+
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+
+@init
+  ext_tail_size = -1;
+  ext_gr_meter = 0;
+  log2db = 8.6858896380650365530225783783321; // 20 / ln(10)
+  db2log = 0.11512925464970228420089957273422; // ln(10) / 20 
+  i=0;
+  attime=0.0002; //200us
+  reltime=0.300; //300ms
+  rmstime=0.000050; //50us
+  maxover=0;
+  ratio=0;
+  cratio=0;
+  rundb=0;
+  overdb=0;
+  maxover=0;
+  atcoef=exp(-1/(attime * srate));
+  relcoef=exp(-1/(reltime * srate));
+  rmscoef=exp(-1/(rmstime * srate));
+  leftright = 0;
+  latvert = 1;
+
+
+// ---- ReaperJS rev2: tube / transformer saturation (not part of Stillwell's original) ----
+function rv_tanh(x) local(x2) ( x = max(-3, min(3, x)); x2 = x*x; x*(27 + x2)/(27 + 9*x2); );   // Pade tanh
+function rv_tube(x, g) ( (rv_tanh((x + rv_asym)*g) - rv_tanh(rv_asym*g))/g );               // push-pull + slight mismatch
+rv_lpc = 1 - exp(-2*$pi*120/srate);                       // transformer low-end weighting
+rv_hpa = exp(-2*$pi*18/srate);                            // output: 18 Hz high-pass (also removes tube DC)
+rv_aira = 1 - exp(-2*$pi*min(22000, 0.45*srate)/srate);   // output: gentle air roll-off
+rv_li0 = rv_li1 = rv_lo0 = rv_lo1 = rv_hx0 = rv_hx1 = rv_hy0 = rv_hy1 = rv_ay0 = rv_ay1 = 0;
+rv_asym = 0;
+
+
+// =====================================================================
+//  Rackface GUI (added) - nothing below changes the audio
+// =====================================================================
+gfx_ext_retina = 1;
+W = 880; H = 266;                // 19" x 3U (upper half of the original)
+
+function fc_update()
+(
+  thresh = slider1;
+  threshv = exp(thresh * db2log);
+  ratio = 20;
+  bias = 80 * slider2 / 100;
+  cthresh = thresh - bias;
+  cthreshv = exp(cthresh * db2log);
+  makeup = slider3;
+  makeupv = exp(makeup * db2log);
+  agc = slider4&1;
+  capsc = (slider4&2) ? log2db : log2db*2.08136898;
+  timeconstant = slider5;
+  timeconstant == 1 ? (
+    attime = 0.0002;
+    reltime = 0.300;
+  );
+  timeconstant == 2 ? (
+    attime = 0.0002;
+    reltime = 0.800;
+  );
+  timeconstant == 3 ? (
+    attime = 0.0004;
+    reltime = 2.000;
+  );
+  timeconstant == 4 ? (
+    attime = 0.0008;
+    reltime = 5.000;
+  );
+  timeconstant == 5 ? (
+    attime = 0.0002;
+    reltime = 10.000;
+  );
+  timeconstant == 6 ? (
+    attime = 0.0004;
+    reltime = 25.000;
+  );
+  atcoef = exp(-1 / (attime * srate));
+  relcoef = exp(-1 / (reltime * srate));
+  
+  rmstime = slider6 / 1000000; 
+  rmscoef=exp(-1/(rmstime * srate));
+);
+
+function px(v) ( bx + v*s );
+function py(v) ( by + v*s );
+
+function rnd()
+(
+  seed = seed * 16807;
+  seed -= floor(seed / 2147483647) * 2147483647;
+  seed / 2147483647;
+);
+
+function thick_line(x1,y1,x2,y2,w) local(dx,dy,l,nx,ny)
+(
+  dx = x2-x1; dy = y2-y1; l = sqrt(dx*dx+dy*dy);
+  l > 0 ? (
+    w < 1.6 ? (
+      gfx_line(x1,y1,x2,y2,1);
+    ) : (
+      nx = -dy/l*w*0.5; ny = dx/l*w*0.5;
+      gfx_triangle(x1+nx,y1+ny, x2+nx,y2+ny, x2-nx,y2-ny, x1-nx,y1-ny);
+      gfx_line(x1,y1,x2,y2,1);
+    );
+  );
+);
+
+function txt(x,y,str,size,align) local(w,h)
+(
+  gfx_setfont(1, "Arial", max(5, size*fs*s), 'b');
+  gfx_measurestr(str, w, h);
+  gfx_x = px(x) - (align==1 ? 0 : (align==2 ? w : w*0.5));
+  gfx_y = py(y) - h*0.5;
+  gfx_drawstr(str);
+);
+
+function txtb(x,y,str,size,align) local(w,h,x0)
+(
+  gfx_setfont(1, "Arial", max(5, size*fs*s), 'b');
+  gfx_measurestr(str, w, h);
+  x0 = px(x) - (align==1 ? 0 : (align==2 ? w : w*0.5)) - 0.35*s;
+  gfx_y = py(y) - h*0.5; gfx_x = x0;         gfx_drawstr(str);
+  gfx_y = py(y) - h*0.5; gfx_x = x0 + 0.7*s; gfx_drawstr(str);
+);
+
+function screw(x,y,r,rot) local(i,l,cx,cy,R,c,sn)
+(
+  cx = px(x); cy = py(y); R = r*s;
+  gfx_set(0,0,0,0.45); gfx_circle(cx+0.8*s, cy+1.3*s, R*1.03, 1, 1);
+  i = 0;
+  loop(10, l = 0.42 + 0.45*i/9; gfx_set(l,l,l*1.03,1);
+    gfx_circle(cx - R*0.22*i/9, cy - R*0.26*i/9, R*(1 - i/13), 1, 1); i += 1; );
+  gfx_set(0.2,0.2,0.2,0.6); gfx_circle(cx, cy, R, 0, 1);
+  c = cos(rot); sn = sin(rot);
+  gfx_set(0.15,0.15,0.16,1);
+  thick_line(cx - c*R*0.7, cy - sn*R*0.7, cx + c*R*0.7, cy + sn*R*0.7, max(1.1, R*0.22));
+  thick_line(cx + sn*R*0.7, cy - c*R*0.7, cx - sn*R*0.7, cy + c*R*0.7, max(1.1, R*0.22));
+);
+
+function slot(x,y,w,h) local(r)
+(
+  r = h*0.5;
+  gfx_set(0.55,0.56,0.58,1);
+  gfx_rect(px(x-w*0.5+r), py(y-r-0.8), (w-h)*s, (h+1.6)*s);
+  gfx_circle(px(x-w*0.5+r), py(y), (r+0.8)*s, 1, 1);
+  gfx_circle(px(x+w*0.5-r), py(y), (r+0.8)*s, 1, 1);
+  gfx_set(0.02,0.02,0.025,1);
+  gfx_rect(px(x-w*0.5+r), py(y-r), (w-h)*s, h*s);
+  gfx_circle(px(x-w*0.5+r), py(y), r*s, 1, 1);
+  gfx_circle(px(x+w*0.5-r), py(y), r*s, 1, 1);
+);
+
+function k_ang(n) ( (-135 + 270*n) * $pi/180 );
+
+// 7-segment digit; mask bits: a b c d e f g = 1 2 4 8 16 32 64
+function seg_h(x1,x2,yc,t) ( gfx_triangle(x1,yc, x1+t*0.5,yc-t*0.5, x2-t*0.5,yc-t*0.5, x2,yc, x2-t*0.5,yc+t*0.5, x1+t*0.5,yc+t*0.5); );
+function seg_v(xc,y1,y2,t) ( gfx_triangle(xc,y1, xc+t*0.5,y1+t*0.5, xc+t*0.5,y2-t*0.5, xc,y2, xc-t*0.5,y2-t*0.5, xc-t*0.5,y1+t*0.5); );
+function seg_one(i,on,x,y,w,h,t,g) local(hh)
+(
+  on ? gfx_set(1, 0.16, 0.08, 1) : gfx_set(0.22, 0.03, 0.02, 1);
+  hh = h*0.5;
+  i == 0 ? seg_h(x+g, x+w-g, y, t);
+  i == 1 ? seg_v(x+w, y+g, y+hh-g, t);
+  i == 2 ? seg_v(x+w, y+hh+g, y+h-g, t);
+  i == 3 ? seg_h(x+g, x+w-g, y+h, t);
+  i == 4 ? seg_v(x, y+hh+g, y+h-g, t);
+  i == 5 ? seg_v(x, y+g, y+hh-g, t);
+  i == 6 ? seg_h(x+g, x+w-g, y+hh, t);
+);
+function seg7(x,y,mask) local(i,b,X,Y,w,h,t,g)
+(
+  X = px(x); Y = py(y); w = 9*segk*s; h = 18*segk*s; t = max(1.2, 2.4*segk*s); g = 0.9*segk*s;
+  i = 0; b = 1;
+  loop(7,
+    seg_one(i, (mask & b) != 0, X, Y, w, h, t, g);
+    i += 1; b *= 2;
+  );
+);
+function digit_mask(d)
+(
+  d == 0 ? 63 : (d == 1 ? 6 : (d == 2 ? 91 : (d == 3 ? 79 : (d == 4 ? 102 :
+  (d == 5 ? 109 : (d == 6 ? 125 : (d == 7 ? 7 : (d == 8 ? 127 : 111))))))));
+);
+
+
+// machined aluminium knob
+function knob(x,y,r,n) local(cx,cy,R,a,i,l,ang,sn,c,lit)
+(
+  cx = px(x); cy = py(y); R = r*s;
+  a = k_ang(n);
+  i = 0; loop(5, gfx_set(0,0,0,0.10); gfx_circle(cx + 2*s, cy + 3.5*s, R + (5-i)*0.8*s, 1, 1); i += 1; );
+  // knurled skirt
+  gfx_set(0.18,0.18,0.19,1); gfx_circle(cx, cy, R, 1, 1);
+  i = 0;
+  loop(60,
+    ang = a + i/60*2*$pi; sn = sin(ang); c = cos(ang);
+    lit = max(0, -0.707*sn + 0.707*c);
+    l = 0.30 + 0.45*lit;
+    gfx_set(l, l, l*1.03, 1);
+    gfx_line(cx + sn*R*0.86, cy - c*R*0.86, cx + sn*R*0.99, cy - c*R*0.99, 1);
+    i += 1;
+  );
+  // machined face with concentric rings
+  i = 0;
+  loop(22,
+    l = 0.62 + 0.22*(i/21) + ((i - floor(i/2)*2) ? 0.04 : -0.02);
+    gfx_set(l, l, l*1.02, 1);
+    gfx_circle(cx - R*0.08*i/21, cy - R*0.10*i/21, R*0.84*(1 - i/24), 1, 1);
+    i += 1;
+  );
+  gfx_set(0,0,0,0.45); gfx_circle(cx, cy, R*0.84, 0, 1);
+  gfx_set(1,1,1,0.18); gfx_circle(cx - R*0.3, cy - R*0.35, R*0.25, 1, 1);
+  // engraved black index line
+  gfx_set(0.05,0.05,0.06,1);
+  thick_line(cx + sin(a)*R*0.30, cy - cos(a)*R*0.30, cx + sin(a)*R*0.80, cy - cos(a)*R*0.80, max(1.6, 2.4*s));
+);
+
+// ---------------------------------------------------------------------
+//  Shared Fairly Childish GUI parts (670-style)
+// ---------------------------------------------------------------------
+fs = 2.25; segk = 0.6;
+pnl_r = 0.035; pnl_g = 0.035; pnl_b = 0.04;   // panel colour (Rev2 overrides)
+dragging = 0; last_lmb = 0; last_w = 0; last_h = 0; last_t = 0; moved = 0;
+XO = 40;                          // content x coordinates start at 40 (ears removed)
+
+// glossy black panel (full width, no rack ears)
+function panel(Wp, Hp)
+(
+  gfx_set(pnl_r, pnl_g, pnl_b, 1); gfx_rect(0, 0, Wp, Hp);
+  gfx_gradrect(0, 0, Wp, Hp*0.45, 1,1,1,0.07, 0,0,0,0, 0,0,0,-0.07/(Hp*0.45));
+  gfx_set(0.3,0.3,0.32,0.8); gfx_line(0, 0, Wp, 0, 0);
+  gfx_set(0,0,0,0.8); gfx_line(0, Hp-1, Wp, Hp-1, 0);
+);
+
+// white text, part of it red (e.g. "LEFT-" + "LAT"); centred at x
+function txt2(x, y, sa, sb, sc, size) local(w1, w2, w3, hh, x0)
+(
+  gfx_setfont(1, "Arial", max(5, size*fs*s), 'b');
+  w1 = w2 = w3 = 0; gfx_measurestr("Ag", w1, hh); w1 = 0;
+  strlen(sa) ? gfx_measurestr(sa, w1, hh);
+  strlen(sb) ? gfx_measurestr(sb, w2, hh);
+  strlen(sc) ? gfx_measurestr(sc, w3, hh);
+  x0 = px(x) - (w1 + w2 + w3)*0.5;
+  strlen(sa) ? ( gfx_set(0.95,0.95,0.93,1); gfx_x = x0;           gfx_y = py(y) - hh*0.5; gfx_drawstr(sa); );
+  strlen(sb) ? ( gfx_set(0.90,0.20,0.15,1); gfx_x = x0 + w1;      gfx_y = py(y) - hh*0.5; gfx_drawstr(sb); );
+  strlen(sc) ? ( gfx_set(0.95,0.95,0.93,1); gfx_x = x0 + w1 + w2; gfx_y = py(y) - hh*0.5; gfx_drawstr(sc); );
+);
+
+// black knob with knurled skirt, domed cap and a white dot (angle in radians)
+function kknob(x, y, r, a) local(cx, cy, R, j, ang, l, lit, k)
+(
+  cx = px(x); cy = py(y); R = r*s;
+  j = 0; loop(5, gfx_set(0,0,0,0.12); gfx_circle(cx + 2.5*s, cy + 4*s, R + (5-j)*0.9*s, 1, 1); j += 1; );
+  gfx_set(0.10,0.10,0.105,1); gfx_circle(cx, cy, R, 1, 1);
+  // knurled skirt: fine ridges that turn with the knob
+  j = 0;
+  loop(72,
+    ang = a + j*2*$pi/72;
+    lit = max(0, -0.707*sin(ang) + 0.707*cos(ang));
+    l = (j - floor(j/2)*2) ? 0.08 : 0.14 + 0.22*lit;
+    gfx_set(l, l, l*1.04, 1);
+    gfx_line(cx + sin(ang)*R*0.80, cy - cos(ang)*R*0.80, cx + sin(ang)*R*0.99, cy - cos(ang)*R*0.99, 1);
+    j += 1;
+  );
+  gfx_set(0,0,0,0.9); gfx_circle(cx, cy, R, 0, 1);
+  gfx_set(0.06,0.06,0.065,1); gfx_circle(cx, cy, R*0.78, 1, 1);
+  // glossy domed cap
+  k = 0;
+  loop(16, l = 0.08 + 0.15*(k/15)^1.8; gfx_set(l, l, l*1.05, 1);
+    gfx_circle(cx - R*0.10*k/15, cy - R*0.13*k/15, R*0.72*(1 - k/15*0.8), 1, 1); k += 1; );
+  gfx_set(1,1,1,0.16); gfx_circle(cx - R*0.26, cy - R*0.30, R*0.16, 1, 1);
+  gfx_set(1,1,1,0.08); gfx_circle(cx - R*0.30, cy - R*0.34, R*0.26, 1, 1);
+  // white dot on the skirt
+  gfx_set(0.97, 0.97, 0.95, 1);
+  gfx_circle(cx + sin(a)*R*0.89, cy - cos(a)*R*0.89, max(1.5, R*0.075), 1, 1);
+);
+
+// chicken-head lever knob
+function lever(x,y,r,len,a) local(cx,cy,R,L,sn,c,dx,dy,qx,qy,wt,wb,tx,ty,ex,ey,i,l,lt)
+(
+  cx = px(x); cy = py(y); R = r*s; L = len*s;
+  dx = sin(a); dy = -cos(a); qx = -dy; qy = dx;
+  wt = R*0.30; wb = R*0.62;
+  tx = cx + dx*L; ty = cy + dy*L;             // tip
+  ex = cx - dx*R*0.75; ey = cy - dy*R*0.75;   // tail
+  // shadow
+  i = 0;
+  loop(4,
+    gfx_set(0,0,0,0.10);
+    gfx_circle(cx + 3*s, cy + 5*s, R + (4-i)*s, 1, 1);
+    gfx_triangle(ex+3*s+qx*(wb+(4-i)*s), ey+5*s+qy*(wb+(4-i)*s), tx+3*s+qx*(wt+(4-i)*s), ty+5*s+qy*(wt+(4-i)*s),
+                 tx+3*s-qx*(wt+(4-i)*s), ty+5*s-qy*(wt+(4-i)*s), ex+3*s-qx*(wb+(4-i)*s), ey+5*s-qy*(wb+(4-i)*s));
+    i += 1;
+  );
+  // round base
+  i = 0;
+  loop(8, l = 0.08 + 0.10*(i/7)^1.5; gfx_set(l,l,l*1.05,1);
+    gfx_circle(cx - R*0.1*i/7, cy - R*0.12*i/7, R*(1 - i/10), 1, 1); i += 1; );
+  gfx_set(0,0,0,0.9); gfx_circle(cx, cy, R, 0, 1);
+  // lever body
+  gfx_set(0.085,0.085,0.09,1);
+  gfx_triangle(ex+qx*wb, ey+qy*wb, tx+qx*wt, ty+qy*wt, tx-qx*wt, ty-qy*wt, ex-qx*wb, ey-qy*wb);
+  gfx_circle(tx, ty, wt, 1, 1);
+  gfx_circle(ex, ey, wb, 1, 1);
+  // ridge shading (lit from top-left)
+  lt = (-0.707*qx - 0.707*qy) > 0 ? 1 : -1;
+  gfx_set(0.20,0.20,0.21,1);
+  gfx_triangle(ex+qx*wb*0.45*lt, ey+qy*wb*0.45*lt, tx+qx*wt*0.45*lt, ty+qy*wt*0.45*lt, tx, ty, ex, ey);
+  gfx_set(0.38,0.38,0.40,0.7);
+  gfx_line(ex+qx*wb*0.92*lt, ey+qy*wb*0.92*lt, tx+qx*wt*0.92*lt, ty+qy*wt*0.92*lt, 1);
+  gfx_set(1,1,1,0.10); gfx_circle(ex - qx*0 - 0.3*R, ey - 0.35*R, wb*0.45, 1, 1);
+  // white index line
+  gfx_set(0.95,0.94,0.90,1);
+  thick_line(cx + dx*R*0.15, cy + dy*R*0.15, tx - dx*wt*0.4, ty - dy*wt*0.4, max(1.5, (r > 20 ? 2.6 : 1.8)*s));
+);
+
+// white scale numbers / ticks around a knob
+function kdot(x, y, rr, n) local(a)
+( a = k_ang(n); gfx_set(0.95,0.95,0.93,1); gfx_circle(px(x + sin(a)*rr), py(y - cos(a)*rr), max(1, 1.2*s), 1, 1); );
+function klabel(x, y, rr, n, str, size) local(a)
+( a = k_ang(n); gfx_set(0.95,0.95,0.93,1); txt(x + sin(a)*rr, y - cos(a)*rr, str, size, 0); );
+function alabel(x, y, rr, deg, str, size) local(a)
+( a = deg*$pi/180; gfx_set(0.95,0.95,0.93,1); txt(x + sin(a)*rr, y - cos(a)*rr, str, size, 0); );
+
+// ---- 670-style meter: glossy black bezel, arched backlit cream face, black lower part ----
+function vu_p(g) ( (1 - 10^(-max(0, g)/20)) / 0.9 );   // 0..20 dB of limiting, 0 at the left
+function vu_geom(x, y, w, h)
+(
+  vfx = x + 14; vfw = w - 28; vfy = y + 14; vfh = h*0.56;            // face
+  vcx = x + w*0.5; vcy = vfy + vfh + h*0.10; vR = vfh*1.0;            // pivot (hidden) and radius
+);
+function rrect(x, y, w, h, r)          // filled rounded rectangle (screen px)
+(
+  gfx_rect(x + r, y, w - 2*r, h); gfx_rect(x, y + r, w, h - 2*r);
+  gfx_circle(x + r, y + r, r, 1, 1); gfx_circle(x + w - r - 1, y + r, r, 1, 1);
+  gfx_circle(x + r, y + h - r - 1, r, 1, 1); gfx_circle(x + w - r - 1, y + h - r - 1, r, 1, 1);
+);
+function vu_lower(x, y, w, h) local(i, by0)        // pure black lower part (also covers the needle foot)
+(
+  vu_geom(x, y, w, h);
+  by0 = vfy + vfh;
+  gfx_set(0.02, 0.02, 0.022, 1); gfx_rect(px(vfx - 2), py(by0), (vfw + 4)*s, (y + h - 10 - by0)*s);
+  // face bottom lip
+  gfx_set(0, 0, 0, 1); gfx_line(px(vfx), py(by0), px(vfx + vfw), py(by0), 0);
+  // row of small dots
+  i = 0; loop(5, gfx_set(0.45, 0.45, 0.47, 0.8); gfx_circle(px(vcx - 8 + i*4), py(by0 + 6), max(0.8, 0.9*s), 1, 1); i += 1; );
+  // small pivot cover
+  gfx_set(0.055, 0.055, 0.06, 1); rrect(px(vcx - 9), py(by0 + 12), 18*s, 22*s, 3*s);
+  gfx_set(1, 1, 1, 0.10); gfx_line(px(vcx - 7), py(by0 + 12) + 1, px(vcx + 7), py(by0 + 12) + 1, 0);
+  // zero-adjust screw
+  i = 0; loop(6, gfx_set(0.08 + 0.05*i, 0.08 + 0.05*i, 0.09 + 0.05*i, 1);
+    gfx_circle(px(vcx) - 0.5*s*i/5, py(y + h - 22) - 0.6*s*i/5, (5 - i*0.5)*s, 1, 1); i += 1; );
+  gfx_set(0, 0, 0, 1); thick_line(px(vcx - 3.5), py(y + h - 22), px(vcx + 3.5), py(y + h - 22), 1.3*s);
+);
+function vu_face(lit) local(X0, Y0, FW, FH, R, ix, iy, u, v, d, gl, sd, bt, lip, r, g, b, cx, cy, out)
+(
+  X0 = floor(px(vfx)); Y0 = floor(py(vfy)); FW = ceil(vfw*s); FH = ceil(vfh*s); R = 16*s;
+  iy = 0;
+  loop(FH,
+    ix = 0;
+    loop(FW,
+      // rounded top corners
+      out = 0;
+      iy < R ? (
+        ix < R ? ( cx = R - ix; cy = R - iy; out = cx*cx + cy*cy > R*R; );
+        ix > FW - 1 - R ? ( cx = ix - (FW - 1 - R); cy = R - iy; out = cx*cx + cy*cy > R*R; );
+      );
+      !out ? (
+        u = (ix + 0.5)/FW - 0.5;  v = (iy + 0.5)/FH;
+        d = sqrt(u*u*1.6 + (v - 0.08)*(v - 0.08)*1.1);
+        gl = max(0, 1 - d*1.35); gl *= gl;                       // amber glow
+        sd = min(1, abs(u)*2); sd = sd^5*0.40;                    // darker sides
+        bt = max(0, v - 0.80)/0.20*0.22;                          // darker bottom
+        lip = iy < 9*s ? (1 - iy/(9*s))*0.55 : 0;                 // shadow under the lip
+        lit ? ( r = 0.90 + 0.10*gl; g = 0.82 + 0.06*gl; b = 0.62 - 0.08*gl; )
+            : ( r = 0.80 + 0.02*gl; g = 0.79 + 0.02*gl; b = 0.74 + 0.01*gl; sd *= 0.6; );   // unlit: cream-white, grey hue
+        r *= 1 - sd - bt - lip; g *= 1 - sd*1.1 - bt*1.1 - lip; b *= 1 - sd*1.3 - bt*1.3 - lip;
+        gfx_x = X0 + ix; gfx_y = Y0 + iy; gfx_setpixel(max(0, r), max(0, g), max(0, b));
+      );
+      ix += 1;
+    );
+    iy += 1;
+  );
+);
+function vu_scale(x, y, w, h) local(i, g, a, a2, lab, l)
+(
+  vu_geom(x, y, w, h);
+  // scale arc 0..20 dB, red from 10 dB
+  i = 0;
+  loop(60,
+    a = (-42 + 84*i/60)*$pi/180; a2 = (-42 + 84*(i+1)/60)*$pi/180;
+    i/60 >= vu_p(10) ? gfx_set(0.80,0.10,0.07,1) : gfx_set(0.10,0.07,0.04,1);
+    gfx_line(px(vcx+sin(a)*vR*0.80), py(vcy-cos(a)*vR*0.80), px(vcx+sin(a2)*vR*0.80), py(vcy-cos(a2)*vR*0.80), 1);
+    i/60 >= vu_p(10) ? gfx_line(px(vcx+sin(a)*(vR*0.80+1.5)), py(vcy-cos(a)*(vR*0.80+1.5)), px(vcx+sin(a2)*(vR*0.80+1.5)), py(vcy-cos(a2)*(vR*0.80+1.5)), 1);
+    i += 1;
+  );
+  i = 0;
+  loop(11,
+    g = i == 0 ? 0 : (i == 1 ? 1 : (i == 2 ? 2 : (i == 3 ? 3 : (i == 4 ? 4 : (i == 5 ? 5 :
+        (i == 6 ? 6 : (i == 7 ? 8 : (i == 8 ? 10 : (i == 9 ? 15 : 20)))))))));
+    a = (-42 + 84*vu_p(g))*$pi/180;
+    lab = (g == 0 || g == 2 || g == 4 || g == 6 || g == 10 || g == 15 || g == 20);
+    g >= 10 ? gfx_set(0.80,0.10,0.07,1) : gfx_set(0.10,0.07,0.04,1);
+    thick_line(px(vcx+sin(a)*(vR*0.80-1)), py(vcy-cos(a)*(vR*0.80-1)),
+               px(vcx+sin(a)*(vR*0.80+(lab ? 6 : 4))), py(vcy-cos(a)*(vR*0.80+(lab ? 6 : 4))), 1.3*s);
+    lab ? ( sprintf(#t, "%d", g); txt(vcx + sin(a)*(vR*0.80+12), vcy - cos(a)*(vR*0.80+12), #t, w > 160 ? 6 : 5.5, 0); );
+    i += 1;
+  );
+  gfx_set(0.10,0.07,0.04,1);
+  txt(vcx, vfy + vfh*0.70, "dB LIMITING", w > 160 ? 6 : 5.5, 0);
+);
+
+function vu_static(x, y, w, h) local(i, g, a, a2, lab, l)
+(
+  vu_geom(x, y, w, h);
+  // glossy black bezel with a faint rim
+  gfx_set(0, 0, 0, 0.5); rrect(px(x) + 3*s, py(y) + 4*s, w*s, h*s, 12*s);
+  gfx_set(0.12, 0.12, 0.13, 1); rrect(px(x), py(y), w*s, h*s, 12*s);
+  gfx_set(0.02, 0.02, 0.022, 1); rrect(px(x + 1.5), py(y + 1.5), (w - 3)*s, (h - 3)*s, 11*s);
+  gfx_gradrect(px(x + 6), py(y + 2), (w - 12)*s, 12*s, 1,1,1,0.07, 0,0,0,0, 0,0,0,-0.07/(12*s));
+  // backlit cream face, lit per pixel so the glow stays inside the face:
+  // warm amber glow at the top centre, darker sides/bottom, shadow under the bezel lip
+  vu_face(1);
+  vu_scale(x, y, w, h);
+  vu_lower(x, y, w, h);
+);
+
+// unlit face + scale, rendered once into image 11 (shown while the unit is off)
+function vu_make_off(x, y, w, h) local(sbx, sby)
+(
+  vu_geom(x, y, w, h);
+  sbx = bx; sby = by;
+  gfx_setimgdim(11, 0, 0); gfx_setimgdim(11, ceil(vfw*s), ceil(vfh*s));
+  gfx_dest = 11;
+  bx = -vfx*s; by = -vfy*s;
+  vu_face(0); vu_scale(x, y, w, h);
+  gfx_dest = 10; bx = sbx; by = sby;
+);
+// face wash when the unit is switched off: unlit cream-white with a grey hue
+function vu_off(x, y, w, h)
+(
+  vu_geom(x, y, w, h);
+  gfx_x = floor(px(vfx)); gfx_y = floor(py(vfy)); gfx_a = 1; gfx_mode = 0;
+  gfx_blit(11, 1, 0);
+);
+function vu_needle(x, y, w, h, p) local(a)
+(
+  vu_geom(x, y, w, h);
+  a = (-42 + 84*max(-0.03, min(1.06, p)))*$pi/180;
+  gfx_set(0,0,0,0.18);
+  gfx_line(px(vcx)+2*s, py(vcy)+2*s, px(vcx+sin(a)*vR*0.92)+2*s, py(vcy-cos(a)*vR*0.92)+2*s, 1);
+  gfx_set(0.05,0.04,0.03,1);
+  thick_line(px(vcx), py(vcy), px(vcx+sin(a)*vR*0.92), py(vcy-cos(a)*vR*0.92), max(1, 1.2*s));
+  vu_lower(x, y, w, h);
+  gfx_gradrect(px(vfx), py(vfy), vfw*s, vfh*0.40*s, 1,1,1,0.08, 0,0,0,0, 0,0,0,-0.08/(vfh*0.40*s));
+);
+function needle_step(st, target, dt) local(n, hs, acc)
+(
+  n = max(1, ceil(dt/0.002)); hs = dt/n;
+  loop(n,
+    acc = 140*(target - st[0]) - 2*0.85*11.8*st[1];
+    st[1] += acc*hs; st[0] += st[1]*hs;
+  );
+  st[0] < -0.03 ? ( st[0] = -0.03; st[1] = 0; );
+  st[0] > 1.06 ? ( st[0] = 1.06; st[1] = 0; );
+  st[0];
+);
+
+// chrome toggle switch: bat up = ON, down = OFF
+function toggle(x, y, on) local(cx, cy, i, l, d)
+(
+  cx = px(x); cy = py(y); d = on ? -1 : 1;
+  i = 0; loop(8, l = 0.35 + 0.5*i/7; gfx_set(l,l,l*1.02,1); gfx_circle(cx - 1.2*s*i/7, cy - 1.2*s*i/7, (9 - i*0.4)*s, 1, 1); i += 1; );
+  gfx_set(0.1,0.1,0.1,1); gfx_circle(cx, cy, 4*s, 1, 1);
+  gfx_set(0,0,0,0.35); thick_line(cx + 2*s, cy + 2*s, cx + 2*s, cy + d*16*s, 6*s);
+  i = 0; loop(5, l = 0.55 + 0.4*i/4; gfx_set(l,l,l*1.03,1); thick_line(cx - 1*s + i*0.5*s, cy, cx - 1*s + i*0.5*s, cy + d*18*s, (5 - i)*s); i += 1; );
+  gfx_set(0.95,0.95,0.97,1); gfx_circle(cx, cy + d*18*s, 3*s, 1, 1);
+);
+// fuse holder (decorative)
+function fuse(x, y) local(cx, cy, i, l)
+(
+  cx = px(x); cy = py(y);
+  gfx_set(0,0,0,0.4); gfx_circle(cx + 1.5*s, cy + 2.5*s, 12*s, 1, 1);
+  gfx_set(0.02,0.02,0.02,1); gfx_circle(cx, cy, 11*s, 1, 1);
+  i = 0; loop(36, l = (i - floor(i/2)*2) ? 0.05 : 0.18;
+    gfx_set(l,l,l,1); gfx_line(cx + sin(i*$pi/18)*8.5*s, cy - cos(i*$pi/18)*8.5*s, cx + sin(i*$pi/18)*10.8*s, cy - cos(i*$pi/18)*10.8*s, 1); i += 1; );
+  gfx_set(0.08,0.08,0.09,1); gfx_circle(cx, cy, 8*s, 1, 1);
+  gfx_set(0.9,0.9,0.88,1); txt(x, y, "FUSE", 4.5, 0);
+);
+// red ON lamp (jewel, about 2x the old size)
+function lamp(x, y, on) local(i, l)
+(
+  i = 0; loop(10, l = 0.35 + 0.5*i/9; gfx_set(l,l,l*1.02,1);
+    gfx_circle(px(x) - 1.6*s*i/9, py(y) - 1.6*s*i/9, (15 - i*0.35)*s, 1, 1); i += 1; );
+  gfx_set(0,0,0,1); gfx_circle(px(x), py(y), 11*s, 1, 1);
+  on ? (
+    i = 0; loop(8, gfx_set(1, 0.15, 0.05, 0.045); gfx_circle(px(x), py(y), (10 + i*3)*s, 1, 1); i += 1; );
+    i = 0; loop(10, l = i/9; gfx_set(0.75 + 0.25*l, 0.06 + 0.5*l*l, 0.03 + 0.35*l*l, 1);
+      gfx_circle(px(x) - 2*s*l, py(y) - 2.2*s*l, (10.5 - 8.5*l)*s, 1, 1); i += 1; );
+    i = 0; loop(12, gfx_set(0.35, 0, 0, 0.25);
+      gfx_line(px(x + sin(i*$pi/6)*3), py(y - cos(i*$pi/6)*3), px(x + sin(i*$pi/6)*10), py(y - cos(i*$pi/6)*10), 1); i += 1; );
+  ) : (
+    i = 0; loop(10, l = i/9; gfx_set(0.22 + 0.12*l, 0.03 + 0.06*l, 0.03 + 0.05*l, 1);
+      gfx_circle(px(x) - 2*s*l, py(y) - 2.2*s*l, (10.5 - 8.5*l)*s, 1, 1); i += 1; );
+  );
+  gfx_set(1,1,1,0.55); gfx_circle(px(x) - 3.5*s, py(y) - 4*s, 1.8*s, 1, 1);
+);
+
+// small amber indicator lamp (e.g. LINKED)
+function lamp_small(x, y, on) local(i, l)
+(
+  i = 0; loop(8, l = 0.35 + 0.5*i/7; gfx_set(l,l,l*1.02,1);
+    gfx_circle(px(x) - 1.2*s*i/7, py(y) - 1.2*s*i/7, (8 - i*0.2)*s, 1, 1); i += 1; );
+  gfx_set(0,0,0,1); gfx_circle(px(x), py(y), 5.8*s, 1, 1);
+  on ? (
+    i = 0; loop(6, gfx_set(1, 0.6, 0.1, 0.05); gfx_circle(px(x), py(y), (5 + i*2)*s, 1, 1); i += 1; );
+    i = 0; loop(7, l = i/6; gfx_set(1, 0.55 + 0.35*l, 0.05 + 0.5*l*l, 1);
+      gfx_circle(px(x) - 1*s*l, py(y) - 1.2*s*l, (5.4 - 4.2*l)*s, 1, 1); i += 1; );
+  ) : (
+    i = 0; loop(7, l = i/6; gfx_set(0.28 + 0.15*l, 0.16 + 0.1*l, 0.04 + 0.06*l, 1);
+      gfx_circle(px(x) - 1*s*l, py(y) - 1.2*s*l, (5.4 - 4.2*l)*s, 1, 1); i += 1; );
+  );
+  gfx_set(1,1,1,0.5); gfx_circle(px(x) - 1.8*s, py(y) - 2*s, 1.1*s, 1, 1);
+);
+
+
+pnl_r = 0.16; pnl_g = 0.165; pnl_b = 0.175;   // Rev2: dark grey panel
+
+NC = 7; c_x = 100000; c_y = 100010; c_r = 100020; nst = 100100;
+c_x[0] = 470; c_y[0] = 145; c_r[0] = 42;   // THRESHOLD
+c_x[1] = 612; c_y[1] = 145; c_r[1] = 38;   // BIAS
+c_x[2] = 752; c_y[2] = 145; c_r[2] = 42;   // MAKEUP GAIN
+c_x[3] = 868; c_y[3] = 118; c_r[3] = 17;   // TIME CONSTANT (6 positions)
+c_x[4] = 335; c_y[4] = 145; c_r[4] = 16;   // AGC (chicken-head)
+c_x[5] = 868; c_y[5] = 200; c_r[5] = 13;   // RMS WINDOW
+c_x[6] = 650; c_y[6] = 228; c_r[6] = 14;   // SATURATION (Rev2)
+mvx = 98; mvy = 48; mvw = 170; mvh = 170;   // gain-reduction meter
+nst[0] = 0; nst[1] = 0;
+tgx = 72; tgy = 100;                         // ON/OFF toggle
+function pwr_get() ( slider9 );
+function pwr_set(v) ( slider9 = v ? 1 : 0; slider_automate(256); );
+
+function c_on(i) ( 1 );
+function c_npos(i) ( i == 3 ? 6 : (i == 4 ? 4 : 0) );
+function c_style(i) ( i == 3 ? 1 : (i == 4 ? 2 : 0) );
+function c_get(i)
+(
+  i == 0 ? (slider1 + 60)/60 : ( i == 1 ? (slider2 - 0.1)/99.9 : ( i == 2 ? (slider3 + 30)/60 :
+  ( i == 3 ? (slider5 - 1)/5 : ( i == 4 ? slider4/3 : ( i == 6 ? slider10/100 : log10(max(1, slider6))/4 )))));
+);
+function c_def(i) ( i == 6 ? 0.3 : (i == 0 ? 1 : (i == 1 ? 69.9/99.9 : (i == 2 ? 0.5 : (i == 3 ? 0 : (i == 4 ? 2/3 : 0.5))))) );
+function c_set(i, n)
+(
+  n = max(0, min(1, n));
+  i == 0 ? ( slider1 = floor((-60 + 60*n)*10 + 0.5)/10;            slider_automate(1); );
+  i == 1 ? ( slider2 = max(0.1, floor((0.1 + 99.9*n)*10 + 0.5)/10); slider_automate(2); );
+  i == 2 ? ( slider3 = floor((-30 + 60*n)*10 + 0.5)/10;            slider_automate(4); );
+  i == 3 ? ( slider5 = 1 + floor(n*5 + 0.5);                       slider_automate(16); );
+  i == 4 ? ( slider4 = floor(n*3 + 0.5);                           slider_automate(8); );
+  i == 5 ? ( slider6 = max(1, min(10000, floor(10^(4*n) + 0.5)));  slider_automate(32); );
+  i == 6 ? ( slider10 = floor(n*100 + 0.5);                        slider_automate(512); );
+  fc_update();
+);
+function c_ang(i) ( (i == 3 ? -75 + 30*(slider5 - 1) : -66 + 44*slider4) * $pi/180 );
+function c_tip(i)
+(
+  i == 0 ? sprintf(#tt, "THRESHOLD %.1f dB", slider1);
+  i == 1 ? sprintf(#tt, "BIAS %.1f", slider2);
+  i == 2 ? sprintf(#tt, slider3 > 0 ? "MAKEUP +%.1f dB" : "MAKEUP %.1f dB", slider3);
+  i == 3 ? (
+    slider5 == 1 ? #tt = "TIME 1: 0.2 ms / 0.3 s" : ( slider5 == 2 ? #tt = "TIME 2: 0.2 ms / 0.8 s" :
+    ( slider5 == 3 ? #tt = "TIME 3: 0.4 ms / 2 s" : ( slider5 == 4 ? #tt = "TIME 4: 0.8 ms / 5 s" :
+    ( slider5 == 5 ? #tt = "TIME 5: 0.2 ms / 10 s" : #tt = "TIME 6: 0.4 ms / 25 s" ))));
+  );
+  i == 4 ? (
+    slider4 == 0 ? #tt = "AGC LEFT/RIGHT (BLOWN CAP)" : ( slider4 == 1 ? #tt = "AGC LAT/VERT (BLOWN CAP)" :
+    ( slider4 == 2 ? #tt = "AGC LEFT/RIGHT" : #tt = "AGC LAT/VERT" ));
+  );
+  i == 5 ? sprintf(#tt, "RMS WINDOW %d us", slider6);
+  i == 6 ? sprintf(#tt, "SATURATION %d %%", slider10);
+);
+
+function big_scale(i, lo, step, cnt, size, sgn) local(k, n)
+(
+  k = 0;
+  loop(cnt,
+    n = k/(cnt-1);
+    sprintf(#t, (sgn && (lo + k*step) > 0) ? "+%d" : "%d", lo + k*step);
+    klabel(c_x[i], c_y[i], c_r[i] + 20, n, #t, size);
+    k < cnt - 1 ? kdot(c_x[i], c_y[i], c_r[i] + 7, n + 0.5/(cnt-1));
+    kdot(c_x[i], c_y[i], c_r[i] + 7, n);
+    k += 1;
+  );
+);
+
+function render_static() local(i, Wp, Hp)
+(
+  bx = -XO*s; by = 0;
+  Wp = ceil(W*s); Hp = ceil(H*s);
+  gfx_setimgdim(10, 0, 0); gfx_setimgdim(10, Wp, Hp);
+  gfx_dest = 10; gfx_mode = 0; seed = 670;
+  panel(Wp, Hp);
+  screw(52, 14, 4.2, 0.2); screw(908, 14, 4.2, 0.9); screw(52, H-14, 4.2, 1.3); screw(908, H-14, 4.2, 0.6);
+
+  // left column: ON toggle, power lamp, fuse
+  gfx_set(0.95,0.95,0.93,1); txt(72, 70, "ON", 6.5, 0);
+  fuse(72, 218);
+
+  // headers (white, LAT/VERT in red as on the original)
+  txt2(335, 66, "", "", "AGC", 7);
+  txt2(c_x[0], 66, "", "", "THRESHOLD", 7);
+  txt2(c_x[1], 66, "", "", "BIAS", 7);
+  txt2(c_x[2], 48, "", "", "MAKEUP", 7);  txt2(c_x[2], 66, "", "", "GAIN", 7);
+  txt2(c_x[3], 48, "", "", "TIME", 6.5);  txt2(c_x[3], 66, "", "", "CONSTANT", 6.5);
+  txt2(c_x[5], 238, "", "", "RMS (us)", 6);
+
+  big_scale(0, -60, 10, 7, 6.5, 0);
+  big_scale(1, 0, 20, 6, 6.5, 0);
+  big_scale(2, -30, 10, 7, 6.5, 1);
+  // time constant 1..6 in an arc above the knob
+  i = 0; loop(6, sprintf(#t, "%d", i+1); alabel(c_x[3], c_y[3], c_r[3] + 14, -75 + 30*i, #t, 6.5); i += 1; );
+  // AGC positions
+  alabel(c_x[4], c_y[4] - 6, 46, -66, "L/R", 5.5); alabel(c_x[4], c_y[4] + 6, 46, -66, "BC", 5);
+  alabel(c_x[4], c_y[4] - 6, 46, -22, "L/V", 5.5); alabel(c_x[4], c_y[4] + 6, 46, -22, "BC", 5);
+  alabel(c_x[4], c_y[4], 46, 22, "L/R", 5.5);
+  gfx_set(0.90,0.20,0.15,1);
+  txt(c_x[4] + sin(66*$pi/180)*46, c_y[4] - cos(66*$pi/180)*46, "L/V", 5.5, 0);
+  gfx_set(0.95,0.95,0.93,0.8);
+  txt(c_x[4], c_y[4] + 32, "BC = BLOWN CAP", 4.5, 0);
+  // RMS
+  klabel(c_x[5], c_y[5], c_r[5] + 13, 0, "1", 5); klabel(c_x[5], c_y[5], c_r[5] + 13, 0.5, "100", 5);
+  klabel(c_x[5], c_y[5], c_r[5] + 13, 1, "10k", 5);
+  // SATURATION (Rev2)
+  klabel(c_x[6], c_y[6], c_r[6] + 13, 0, "0", 5); klabel(c_x[6], c_y[6], c_r[6] + 13, 0.5, "50", 5);
+  klabel(c_x[6], c_y[6], c_r[6] + 13, 1, "100", 5);
+  i = 0; loop(11, kdot(c_x[6], c_y[6], c_r[6] + 5, i/10); i += 1; );
+  gfx_set(0.95,0.95,0.93,1); txt(c_x[6] + 30, c_y[6], "SATURATION", 6, 1);
+  // maker plate
+  gfx_set(0.90,0.20,0.15,1);
+  gfx_setfont(3, "Georgia", 11*fs*s, 'bi'); gfx_measurestr("Fairly Childish", i, Wp);
+  gfx_x = px(560) - i; gfx_y = py(H - 40); gfx_drawstr("Fairly Childish");
+  gfx_set(0.95,0.95,0.93,0.9);
+  txt(460, H - 13, "REAPERJS  /  COMPRESSOR-LIMITER  /  REV2", 4.5, 0);
+
+  vu_static(mvx, mvy, mvw, mvh);
+  vu_make_off(mvx, mvy, mvw, mvh);
+  gfx_dest = -1;
+);
+
+// ---- generic control handling (per-plugin c_* functions) ----
+function hit_c(mx, my) local(i, r)
+(
+  r = -1; i = 0;
+  loop(NC, (c_on(i) && sqrt((mx - c_x[i])^2 + (my - c_y[i])^2) <= c_r[i] + 7) ? r = i; i += 1; );
+  r;
+);
+
+@slider
+  thresh = slider1;
+  threshv = exp(thresh * db2log);
+  ratio = 20;
+  bias = 80 * slider2 / 100;
+  cthresh = thresh - bias;
+  cthreshv = exp(cthresh * db2log);
+  makeup = slider3;
+  makeupv = exp(makeup * db2log);
+  agc = slider4&1;
+  capsc = (slider4&2) ? log2db : log2db*2.08136898;
+  timeconstant = slider5;
+  timeconstant == 1 ? (
+    attime = 0.0002;
+    reltime = 0.300;
+  );
+  timeconstant == 2 ? (
+    attime = 0.0002;
+    reltime = 0.800;
+  );
+  timeconstant == 3 ? (
+    attime = 0.0004;
+    reltime = 2.000;
+  );
+  timeconstant == 4 ? (
+    attime = 0.0008;
+    reltime = 5.000;
+  );
+  timeconstant == 5 ? (
+    attime = 0.0002;
+    reltime = 10.000;
+  );
+  timeconstant == 6 ? (
+    attime = 0.0004;
+    reltime = 25.000;
+  );
+  atcoef = exp(-1 / (attime * srate));
+  relcoef = exp(-1 / (reltime * srate));
+  
+  rmstime = slider6 / 1000000; 
+  rmscoef=exp(-1/(rmstime * srate));
+
+@sample
+// ReaperJS rev2: saturation amount
+rv_sat = slider10/100; rv_asym = 0.03*rv_sat;
+
+// ReaperJS: ON/OFF switch - when off, the processing is skipped (bypass)
+slider9 ? (
+  // ReaperJS rev2: input transformer - the low end thickens slightly before the detector
+  rv_sat > 0 ? (
+    rv_k = max(0.0001, 1.5*rv_sat);
+    rv_li0 += rv_lpc*(spl0 - rv_li0); rv_li1 += rv_lpc*(spl1 - rv_li1);
+    spl0 += 0.5*rv_sat*(rv_tanh(rv_li0*rv_k)/rv_k - rv_li0);
+    spl1 += 0.5*rv_sat*(rv_tanh(rv_li1*rv_k)/rv_k - rv_li1);
+  );
+  agc == leftright ? (
+    aspl0 = abs(spl0);
+    aspl1 = abs(spl1);
+  ) : (  
+    aspl0 = abs(spl0+spl1)/2;
+    aspl1 = abs(spl0-spl1)/2;
+  );
+
+  maxspl = max(aspl0, aspl1);
+  maxspl = maxspl * maxspl;
+
+  runave = maxspl + rmscoef * (runave - maxspl);
+  det = sqrt(max(0,runave));
+
+  overdb = capsc * log(det/threshv);
+  overdb = max(0,overdb);
+
+  overdb > rundb ? (
+    rundb = overdb + atcoef * (rundb - overdb);
+  ) : (
+    rundb = overdb + relcoef * (rundb - overdb);
+  );
+  overdb = max(rundb,0);
+
+  bias == 0 ? (
+    cratio = ratio;
+  ) : (
+    cratio = 1 + (ratio-1) * sqrt((overdb + dcoffset) / (bias + dcoffset));
+  );
+  slider7 = cratio;
+  
+  ext_gr_meter = gr = -overdb * (cratio-1)/cratio;
+  slider8 = -gr;
+  grv = exp(gr * db2log);
+  
+  // ReaperJS rev2: tube + output stage (SATURATION > 0); at 0 % the original code below runs unchanged
+  rv_sat > 0 ? (
+    // push-pull tube stage between gain reduction and makeup; drive rises with gain reduction
+    rv_g = max(0.0001, rv_sat*(1 + (1 - grv)));
+    agc == leftright ? (
+      spl0 = rv_tube(spl0 * grv, rv_g) * makeupv;
+      spl1 = rv_tube(spl1 * grv, rv_g) * makeupv;
+    ) : (
+      sav0 = rv_tube((spl0 + spl1) * grv * 0.5, rv_g) * 2;
+      sav1 = rv_tube((spl0 - spl1) * grv * 0.5, rv_g) * 2;
+      spl0 = makeupv * (sav0 + sav1) * 0.5;
+      spl1 = makeupv * (sav0 - sav1) * 0.5;
+    );
+    // output transformer (low-weighted) + 18 Hz high-pass (removes tube DC) + gentle air roll-off
+    rv_k = max(0.0001, 1.2*rv_sat);
+    rv_lo0 += rv_lpc*(spl0 - rv_lo0); rv_lo1 += rv_lpc*(spl1 - rv_lo1);
+    spl0 += 0.35*rv_sat*(rv_tanh(rv_lo0*rv_k)/rv_k - rv_lo0);
+    spl1 += 0.35*rv_sat*(rv_tanh(rv_lo1*rv_k)/rv_k - rv_lo1);
+    rv_hy0 = rv_hpa*(rv_hy0 + spl0 - rv_hx0); rv_hx0 = spl0; spl0 = rv_hy0;
+    rv_hy1 = rv_hpa*(rv_hy1 + spl1 - rv_hx1); rv_hx1 = spl1; spl1 = rv_hy1;
+    rv_ay0 += rv_aira*(spl0 - rv_ay0); spl0 = rv_ay0;
+    rv_ay1 += rv_aira*(spl1 - rv_ay1); spl1 = rv_ay1;
+  ) : (
+  agc == leftright ? (
+    spl0 *= grv * makeupv;
+    spl1 *= grv * makeupv;
+  ) : (
+    sav0 = (spl0 + spl1) * grv;
+    sav1 = (spl0 - spl1) * grv;
+    spl0 = makeupv * (sav0 + sav1) * 0.5;
+    spl1 = makeupv * (sav0 - sav1) * 0.5;
+  );
+  );
+) : (
+  gr = 0; ext_gr_meter = 0;
+);
+
+@gfx 1320 399
+
+  s = min(gfx_w/W, gfx_h/H);
+  s = min(s, 2048/W);
+  s = max(s, 0.3);
+  ox = floor((gfx_w - W*s)*0.5);
+  oy = floor((gfx_h - H*s)*0.5);
+
+  gfx_getimgdim(10, img_w, img_h);
+  (gfx_w != last_w || gfx_h != last_h || img_w != ceil(W*s) || img_h != ceil(H*s)) ? (
+    render_static();
+    last_w = gfx_w; last_h = gfx_h;
+  );
+
+  gfx_set(0.10,0.10,0.11,1); gfx_rect(0, 0, gfx_w, gfx_h);
+  gfx_set(0,0,0,0.5); gfx_rect(ox+2*s, oy+4*s, W*s, H*s);
+  gfx_x = ox; gfx_y = oy; gfx_a = 1; gfx_mode = 0;
+  gfx_blit(10, 1, 0);
+
+  bx = ox - XO*s; by = oy;
+  now = time_precise();
+  last_t == 0 ? last_t = now;
+  dt = min(0.1, max(0, now - last_t));
+  last_t = now;
+
+  // ---- mouse: drag, wheel, double-click = default, click on a switch = next position ----
+  mx = (mouse_x - ox)/s + XO; my = (mouse_y - oy)/s;
+  lmb = mouse_cap & 1;
+  hov = hit_c(mx, my);
+  fine = ((mouse_cap & 4) || (mouse_cap & 8)) ? 0.15 : 1;
+  lmb && !last_lmb ? (
+    hov >= 0 ? (
+      (now - last_click_t < 0.3 && last_click_c == hov) ? (
+        c_set(hov, c_def(hov)); dragging = 0; last_click_t = 0;
+      ) : (
+        dragging = hov + 1; drag_n = c_get(hov); moved = 0;
+        last_click_t = now; last_click_c = hov;
+      );
+    ) : (
+      sqrt((mx - tgx)^2 + (my - tgy)^2) <= 20 ? pwr_set(!pwr_get());   // ON/OFF toggle
+    );
+    lasty = mouse_y;
+  );
+  lmb && dragging ? (
+    dy = mouse_y - lasty; lasty = mouse_y;
+    dy != 0 ? (
+      moved = 1;
+      drag_n = max(0, min(1, drag_n - dy/(200*s) * fine * (c_npos(dragging-1) ? 1.5 : 1)));
+      c_set(dragging - 1, drag_n);
+    );
+  );
+  !lmb && last_lmb && dragging && !moved && c_npos(dragging-1) ? (
+    c_set(dragging - 1, c_get(dragging - 1) >= 0.999 ? 0 : c_get(dragging - 1) + 1/(c_npos(dragging-1) - 1));
+  );
+  !lmb ? dragging = 0;
+  last_lmb = lmb;
+  mouse_wheel != 0 ? (
+    hov >= 0 ? c_set(hov, c_get(hov) + (mouse_wheel > 0 ? 1 : -1) * (c_npos(hov) ? 1/(c_npos(hov) - 1) : 1/80));
+    mouse_wheel = 0;
+  );
+
+  // ---- controls ----
+  i = 0;
+  loop(NC,
+    c_style(i) == 2 ? lever(c_x[i], c_y[i], c_r[i], c_r[i]*1.5, c_ang(i))
+                    : kknob(c_x[i], c_y[i], c_r[i], c_style(i) == 1 ? c_ang(i) : k_ang((dragging == i+1) ? drag_n : c_get(i)));
+    i += 1;
+  );
+
+  // ---- meter, ON toggle, power lamp ----
+  pwr = pwr_get();
+  !pwr ? vu_off(mvx, mvy, mvw, mvh);
+  vu_needle(mvx, mvy, mvw, mvh, needle_step(nst, pwr ? vu_p(-gr) : 0, dt));
+  toggle(tgx, tgy, pwr);
+  lamp(72, 165, pwr);
+
+  // ---- tooltip ----
+  tk = dragging ? dragging - 1 : hov;
+  tk >= 0 ? (
+    c_tip(tk);
+    gfx_setfont(2, "Arial", max(8, 14.5*s), 'b');
+    gfx_measurestr(#tt, tw, th);
+    tx = px(c_x[tk]) - tw*0.5 - 5*s; ty = py(c_y[tk] + c_r[tk]) + 3*s;
+    ty + th + 4*s > oy + H*s ? ty = py(c_y[tk] - c_r[tk]) - th - 8*s;
+    gfx_set(0.02,0.02,0.02,0.88); gfx_rect(tx, ty, tw + 10*s, th + 4*s);
+    gfx_set(1,0.72,0.25,1); gfx_x = tx + 5*s; gfx_y = ty + 2*s; gfx_drawstr(#tt);
+  );
